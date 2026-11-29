@@ -108,10 +108,10 @@ button:hover{border-color:#3a4150}
     <label>sync offset <input type="range" id="la" min="-0.15" max="0.25" step="0.01" value="0.04"><span id="lav" class="muted">+40 ms</span></label>
     <label>view <select id="view"><option value="wall">strip + wall glow</option><option value="dots">LEDs only</option></select></label>
     <button id="newpal">new colours</button>
-    <button id="abtoggle">A/B taste test: off</button>
+    <button id="abtoggle" hidden>A/B taste test: off</button>
   </div>
 
-  <div class="fb">
+  <div class="fb" hidden>   <!-- training is done: "looks right / wrong" hidden -->
     <input type="text" id="note" placeholder="what's off? e.g. 'missed the drop', 'too flashy in the verse', 'colours wrong for this song'">
     <button class="good" id="good">Looks right (G)</button>
     <button class="badb" id="bad">Looks wrong (B)</button>
@@ -257,9 +257,6 @@ function toast(t){ const el = $("toast"); el.textContent = t; el.style.opacity =
 function feedback(kind){ fetch("/feedback", {method:"POST", body: JSON.stringify({kind, note: $("note").value})})
   .then(()=>{ toast(kind==="good" ? "saved: looks right" : "saved: looks wrong — I'll check this moment"); $("note").value=""; }); }
 $("good").onclick = () => feedback("good"); $("bad").onclick = () => feedback("bad");
-document.addEventListener("keydown", e => { if (e.target.tagName === "INPUT") return;
-  if (e.key === "g" || e.key === "G") feedback("good"); if (e.key === "b" || e.key === "B") feedback("bad");
-  if (abOn && (e.key === "1" || e.key === "2" || e.key === "0")) vote(+e.key); });
 connect(); loop();
 </script>
 </body>

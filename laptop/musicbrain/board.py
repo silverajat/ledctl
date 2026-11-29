@@ -196,8 +196,9 @@ class Board:
                     k = min(per, n - off)
                     last = 1 if off + k >= n else 0
                     pkt = bytes([off & 0xFF, off >> 8, last]) + f[off:off + k].tobytes()
-                    await c.write_gatt_char(FRAME, pkt, response=False)
+                    # the last packet of each frame waits for the board's answer: no queue can build up in the
+                    # Bluetooth stack, so the strip is never more than about one frame behind
+                    await c.write_gatt_char(FRAME, pkt, response=bool(last))
                 self._count()
-                await asyncio.sleep(max(0.0, period - 0.004))
             self.status = "Bluetooth disconnected, retrying"
         return True
