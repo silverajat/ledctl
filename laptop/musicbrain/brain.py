@@ -360,6 +360,7 @@ class Engine:
                     self.D2.events.clear()
             if self.board.mode != "off":
                 self.board.push(fr, self.D.stars.out if self.D.stars.enabled else None)
+                self.D.link_delay = self.board.link_delay()
             with self.lock:
                 self.frame = fr
                 self.frame2 = fr2

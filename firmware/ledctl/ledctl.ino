@@ -76,6 +76,8 @@ uint32_t framesMs = 0;               // last frame forwarded
 uint32_t frameCount = 0;
 uint32_t frameBad = 0;               // frames dropped because the checksum didn't match
 void forwardFrame(const uint8_t *rgb, uint16_t n);
+extern bool ipOn;                        // Bluetooth in-between frames (below)
+void interpTick(bool force);
 
 uint16_t partyHue = 0;
 uint32_t beats = 0, lastBeatMs = 0;
@@ -370,6 +372,7 @@ bool applyParam(const String &k, const String &v) {
   if (k == "sens") { st.sens = constrain(v.toInt(), 1, 10); return true; }
   if (k == "n") { st.nleds = constrain(v.toInt(), 1, MAX_LEDS); return true; }
   if (k == "d") { st.dither = v.toInt() ? 1 : 0; return true; }
+  if (k == "ip") { ipOn = v.toInt() != 0; return false; }
   if (k == "k") { st.engine = constrain(v.toInt(), 0, 2); return true; }
   if (k == "ta") { st.ttaddr = constrain(v.toInt(), 0, 1023); return true; }
   if (k == "w") {                       // "w=t0h,t1h,tbit" in 27 MHz cycles
@@ -415,7 +418,19 @@ String bleInbox;                       // filled in the BLE task, applied in loo
 portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
 
 class SrvCb : public BLEServerCallbacks {
-  void onConnect(BLEServer *s) override { bleConns++; bleConnected = true; BLEDevice::startAdvertising(); }
+  // Ask for a short connection interval (7.5-15 ms instead of Windows' usual 30-50 ms): many more packets a
+  // second, so more frames get through and each waits less.
+#if defined(CONFIG_BLUEDROID_ENABLED)
+  void onConnect(BLEServer *s, esp_ble_gatts_cb_param_t *param) override {
+    bleConns++; bleConnected = true; BLEDevice::startAdvertising();
+    s->updateConnParams(param->connect.remote_bda, 6, 12, 0, 500);
+  }
+#else
+  void onConnect(BLEServer *s, ble_gap_conn_desc *desc) override {
+    bleConns++; bleConnected = true; BLEDevice::startAdvertising();
+    s->updateConnParams(desc->conn_handle, 6, 12, 0, 500);
+  }
+#endif
   void onDisconnect(BLEServer *s) override { if (bleConns > 0) bleConns--; bleConnected = bleConns > 0; BLEDevice::startAdvertising(); }
 };
 class CmdCb : public BLECharacteristicCallbacks {
@@ -556,6 +571,39 @@ bool applyQuery(const String &in) {
   return any;
 }
 
+// ---------- smooth Bluetooth: in-between frames ----------
+// Bluetooth brings frames at 20-40 a second, unevenly. The board shows 60 a second anyway: each one blends from
+// what was on the strip when the last frame arrived towards that frame, over the measured gap between frames.
+// (The laptop renders one gap ahead to make up for it.) USB frames go straight through.
+uint8_t ipPrev[MAX_LEDS * 3 + 3], ipCur[MAX_LEDS * 3 + 3], ipOut[MAX_LEDS * 3 + 3];
+int ipN = 0;
+uint32_t ipT = 0, ipLastOut = 0;
+float ipPeriod = 40000;                  // us, smoothed gap between Bluetooth frames
+bool ipOn = true;
+
+void interpNew(const uint8_t *f, int n) {
+  uint32_t now = micros();
+  if (!ipOn) { forwardFrame(f, n); return; }
+  uint32_t gap = now - ipT;
+  if (gap < 120000) ipPeriod = 0.85f * ipPeriod + 0.15f * constrain((float)gap, 12000.0f, 100000.0f);
+  if (n != ipN || gap > 300000) memcpy(ipPrev, f, n * 3);       // first frame / size change: no blend
+  else memcpy(ipPrev, ipOut, n * 3);                            // from what's showing now
+  memcpy(ipCur, f, n * 3);
+  ipN = n; ipT = now;
+  interpTick(true);
+}
+
+void interpTick(bool force) {
+  uint32_t now = micros();
+  if (!ipN || now - ipT > 1000000) return;                     // no Bluetooth frames lately
+  if (!force && now - ipLastOut < 16667) return;               // 60 a second
+  ipLastOut = now;
+  float t = min(1.0f, (now - ipT) / ipPeriod);
+  int k = (int)(t * 256);
+  for (int i = 0; i < ipN * 3; i++) ipOut[i] = ipPrev[i] + (((int)ipCur[i] - ipPrev[i]) * k >> 8);
+  forwardFrame(ipOut, ipN);
+}
+
 void bleLoop() {
   String in;
   static uint8_t fcopy[MAX_LEDS * 3];
@@ -564,7 +612,7 @@ void bleLoop() {
   in = bleInbox; bleInbox = "";
   if (bleFrameN) { fn = bleFrameN; memcpy(fcopy, bleFrame, fn * 3); bleFrameN = 0; }
   portEXIT_CRITICAL(&bleMux);
-  if (fn) forwardFrame(fcopy, fn);
+  if (fn) interpNew(fcopy, fn);
   bool any = false;
   if (in.length()) any = applyQuery(in);
   // push state: right after a change, and every 150 ms (beats counter)
@@ -633,6 +681,7 @@ void setup() {
 void loop() {
   server.handleClient();
   bleLoop();
+  interpTick(false);
   currentLoop();
 
   audioRx();

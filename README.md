@@ -219,7 +219,8 @@ cd fpga/v2 && ./build.sh            # -> ledctl_v2.fs
 `partitions.csv` gives two firmware slots (1.5 MB each) and a separate 1 MB partition for the FPGA bitstream, so
 both can be updated over Bluetooth:
 ```sh
-arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --output-dir build firmware/ledctl
+arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --build-property upload.maximum_size=1507328 \
+  --output-dir build firmware/ledctl
 python firmware/tools/fs2h.py fpga/v2/ledctl_v2.fs build/fpga.img                 # bitstream -> partition image
 ```
 Over the air (Bluetooth, about 50 s for the FPGA, a bit over a minute for the firmware; the board checks a

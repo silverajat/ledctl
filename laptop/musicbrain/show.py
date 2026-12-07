@@ -798,8 +798,9 @@ class Director:
         R = self.S
         F = self.feel
         style = F["style"]
-        bp = A.beat + A.phase + self.lookahead / max(A.period, 0.2)
-        if A.phase + self.lookahead / max(A.period, 0.2) < 0:
+        ahead = self.lookahead + getattr(self, "link_delay", 0.0)   # + the board's Bluetooth smoothing delay
+        bp = A.beat + A.phase + ahead / max(A.period, 0.2)
+        if A.phase + ahead / max(A.period, 0.2) < 0:
             bp = A.beat + A.phase
         rate = RATE[style][self.tier]
         if A.bpm > 140 and rate > 1:

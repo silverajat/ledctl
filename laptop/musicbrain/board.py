@@ -58,6 +58,13 @@ class Board:
         self.frame = f
         self.new.set()
 
+    def link_delay(self):
+        """seconds the strip runs behind the frames we send: over Bluetooth the board blends towards each frame
+        over the gap between frames, so the show is rendered that much ahead"""
+        if self.status.startswith("Bluetooth (") and self.rate > 5:
+            return 1.0 / self.rate
+        return 0.0
+
     def state(self):
         s = {"status": self.status, "fps": round(self.rate, 1)}
         d = self.dev
