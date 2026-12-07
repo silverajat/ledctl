@@ -6,7 +6,7 @@ everything the brain is hearing, is shown on the light bench at http://localhost
 
 ## Run (Windows, Python 3.13)
 ```sh
-pip install numpy pyaudiowpatch onnxruntime pyserial bleak
+pip install numpy pyaudiowpatch onnxruntime pyserial bleak winsdk pillow
 python brain.py                    # live: whatever the laptop is playing
 python brain.py --wav song.wav     # a file instead
 python brain.py --leds 115 --board usb|ble|off
@@ -22,6 +22,7 @@ python brain.py --leds 115 --board usb|ble|off
 | `show.py` | the director and the effect engine (below) |
 | `songmap.py` | known songs: finds where we are in a recorded song and lays its beats, sections and drops over the live analysis |
 | `cinema.py` | cinema mode: screen colours + sound (films, YouTube, games) |
+| `album.py` | colours from the album art of what's playing (Windows media controls), two to four main colours per cover |
 | `stars.py` | the star string on J4's spare output, a different job per section: low breathe, kick hits with afterglow, a build-up strobe, the blinder before the drop, sidechain pump after it, lightning in films |
 | `board.py` | sends frames to the board: checksummed frames over USB at 60 fps, Bluetooth LE as fallback, gamma correction |
 | `brain.py` | ties it together and serves the light bench (`web/index.html`) |
@@ -47,6 +48,11 @@ The director works like a club lighting operator (LJ):
 - the strip is 8 virtual fixtures; layers are a base colour, one moving look and at most one accent
 - looks: wash, bassfloor, bounce, stripes, sweep, chase, scanner, split, punch, swell, peak, build,
   in three styles (smooth for R&B / chill, punchy for hip-hop, club for EDM / pop / rock)
+- colours from the album art: the cover's main colours become the song's palette (black-and-white covers keep
+  the genre's palettes)
+- sparks: a strong kick in a big part throws two sparks along the strip that slow down and fade with a short trail
+  (at most one burst a bar, every two beats in a drop)
+- stereo: the strip leans gently (up to +-30 % at the ends) towards the side the sound is on
 - song structure: a section that comes back gets the look and colours it had last time (chorus 2 looks like
   chorus 1, drop 2 like drop 1), like an operator's cue list
 - phrases: a look holds for a section, varies every 4 bars, changes with the next section; build-ups close

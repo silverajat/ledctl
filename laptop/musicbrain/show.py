@@ -408,6 +408,10 @@ class Director:
         self.song_t0 = None
         self.events = []
         self.lookahead = 0.04         # s: compensate capture + display latency on beat-locked moves
+        self.particles_on = True      # sparks on strong kicks in big parts
+        self.stereo_on = True         # the strip leans towards the side the sound is on
+        self.stereo_flip = False      # the strip's first LED is on the right
+        self.album = None             # colours from the album art: list of (hue, sat), or None
         self.current_a = 0.0
         self.unlocked_beats = 0
         self.family = None            # from the genre net
@@ -473,8 +477,26 @@ class Director:
     def _new_palette(self, A):
         self._pick_palette(A, step=1)
 
+    def set_album(self, hs):
+        """colours from the album art of what's playing: two palettes made of them (the same colours, led by a
+        different one), used instead of the genre's palettes. None: back to the genre's."""
+        self.album = hs
+        if hs:
+            PALETTES["album"] = list(hs)
+            PALETTES["album2"] = list(hs[1:]) + [hs[0]]
+        self.pal_idx = 0
+        if hasattr(self, "palette"):
+            self._pick_palette_now = True
+
     def _pick_palette(self, A, step=0):
         """first pick: from the mood and the key (same song -> same colours); later: a neighbour"""
+        if self.album:
+            if step == 0:
+                self.pal_idx = 0
+            else:
+                self.pal_idx = (self.pal_idx + 1) % 2
+            self._set_palette(("album", "album2")[self.pal_idx])
+            return
         pals = list(self.feel["palettes"])
         sc = self.prefs.pal_scores(self.family) if self.prefs else {}
         if sc:
@@ -823,6 +845,8 @@ class Director:
                 vox = self._vocal_layer(A, F)
                 if vox is not None:
                     img = np.maximum(img, vox)
+            img = np.maximum(img, self._particles(A, R, C, dt))
+            img = self._stereo(img, A, R, dt)
         # the beat before a drop goes dark (known song: exactly; otherwise when the music drops out)
         drop_in = getattr(A, "drop_in", None)
         dark = (drop_in is not None and 0 < drop_in < 0.9 * A.period) or \
@@ -848,6 +872,52 @@ class Director:
         self.out = np.where(img > self.out, img, self.out * rel + img * (1 - rel))
         self.stars.update(self, A, A.t, dt)
         return self._finish(self.out.copy())
+
+    # ---- particles: a strong kick in a big part throws two sparks out from a point on the strip; they slow
+    # down and fade, leaving a short trail. At most one burst a bar (every two beats in a drop).
+    def _particles(self, A, R, C, dt):
+        if not hasattr(self, "parts") or len(self.ptrail) != R.n:
+            self.parts, self.ptrail, self.last_burst = [], np.zeros((R.n, 3)), -9.0
+        per = max(0.25, A.period)
+        if (self.particles_on and A.hit_kick and A.kick.strength > 0.6 and self.tier >= 2
+                and self.look not in ("build", "idle") and self.blackout < 0.3
+                and A.t - self.last_burst > (2 if self.tier == 3 else 4) * 0.9 * per and len(self.parts) < 6):
+            self.last_burst = A.t
+            k = int(A.beat)
+            x0 = 0.5 if self.tier == 3 else 0.2 + 0.6 * rnd(k, 3.1)       # drops burst from the centre
+            col = C.accent
+            v = (0.9 + 0.5 * min(1.0, A.kick.strength)) * (1.25 if self.tier == 3 else 1.0)   # strip lengths / s
+            for d in (-1, 1):
+                self.parts.append([x0, d * v, 1.0, col])
+        frict, fade = math.exp(-dt / 0.35), math.exp(-dt / 0.55)
+        head = np.zeros((R.n, 3))
+        keep = []
+        for p in self.parts:
+            p[0] += p[1] * dt
+            p[1] *= frict
+            p[2] *= fade
+            if p[2] > 0.04 and -0.05 < p[0] < 1.05:
+                keep.append(p)
+                w = np.exp(-((R.x - p[0]) * R.n / 1.6) ** 2)               # a spark ~3 LEDs wide
+                head = np.maximum(head, w[:, None] * p[3] * p[2])
+        self.parts = keep
+        self.ptrail = np.maximum(self.ptrail * math.exp(-dt / 0.12), head)  # the trail behind each spark
+        return self.ptrail * 0.9
+
+    # ---- stereo: the whole strip leans gently towards the side the sound is on (a synth panned left, a guitar
+    # on the right). Average brightness stays the same; at most +-30 % at the ends.
+    def _stereo(self, img, A, R, dt):
+        tgt = float(np.clip(A.lr, -1, 1))
+        if abs(tgt) < 0.12:
+            tgt = 0.0
+        if self.stereo_flip:
+            tgt = -tgt
+        self.lr_s = getattr(self, "lr_s", 0.0)
+        self.lr_s += (tgt - self.lr_s) * (1 - math.exp(-dt / 0.6))
+        if not self.stereo_on or abs(self.lr_s) < 0.02:
+            return img
+        ramp = 1.0 + 0.30 * self.lr_s * (2 * R.x - 1)
+        return img * ramp[:, None]
 
     def _finish(self, out):
         # anything dimmer than ~6 % is switched off: on real LEDs the lowest steps still glow visibly in a dark

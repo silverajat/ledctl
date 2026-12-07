@@ -61,6 +61,7 @@ button:hover{border-color:#3a4150}
   <header>
     <h1><span class="status-dot" id="dot"></span>ledctl light bench</h1>
     <span class="song" id="song">waiting for music…</span>
+    <span id="albumcols" title="colours from the album art" style="display:inline-flex;gap:3px;vertical-align:middle;margin-left:8px"></span>
     <span class="muted" id="src"></span>
     <span class="muted" id="board"></span>
   </header>
@@ -103,6 +104,10 @@ button:hover{border-color:#3a4150}
     <label><input type="checkbox" id="flip"> flip</label>
     <label><input type="checkbox" id="stars" checked> star lights</label>
     <label title="the FPGA corrects brightness and dithers over time: smooth fades in the dark"><input type="checkbox" id="dither" checked> smooth fades</label>
+    <label title="each song's colours come from its album art"><input type="checkbox" id="album" checked> album colours</label>
+    <label title="strong kicks in big parts throw sparks along the strip"><input type="checkbox" id="particles" checked> sparks</label>
+    <label title="the strip leans towards the side the sound is on"><input type="checkbox" id="stereo" checked> stereo</label>
+    <label title="tick if the strip's first LED is on your right"><input type="checkbox" id="sflip"> strip starts on the right</label>
     <label title="what turns frames into the strip signal">light engine
       <select id="engine"><option value="0">FPGA</option><option value="1">my chip (emulated in the FPGA)</option><option value="2">my chip (Tiny Tapeout socket)</option></select></label>
     <button id="starstest">test stars (3 s)</button>
@@ -195,6 +200,17 @@ function drawTimeline(){
 function ui(m){
   const a = m.a, dd = m.d;
   $("song").textContent = m.song || (a.silent ? "waiting for music…" : "playing");
+  if (m.album) {
+    const cols = (m.album.on && m.album.cols) || [];
+    const key = cols.map(c => c.join(",")).join("|");
+    if ($("albumcols").dataset.k !== key) {
+      $("albumcols").dataset.k = key;
+      $("albumcols").innerHTML = cols.map(c => `<span style="width:12px;height:12px;border-radius:3px;background:rgb(${c[0]},${c[1]},${c[2]})"></span>`).join("");
+    }
+    $("albumcols").title = "album colours: " + m.album.status;
+    $("album").checked = m.album.on;
+  }
+  if (m.fx) { $("particles").checked = m.fx.particles; $("stereo").checked = m.fx.stereo; $("sflip").checked = m.fx.flip; }
   $("src").textContent = `${m.src} · ${m.sr} Hz`;
   const bd = m.board && m.board.dev;
   $("board").textContent = m.board ? `strip: ${m.board.status}${m.board.fps ? " · sending " + m.board.fps + " fps" : ""}` +
@@ -255,6 +271,10 @@ $("layout").onchange = e => api({layout: e.target.value});
 $("stars").onchange = e => api({stars: e.target.checked});
 $("starstest").onclick = () => api({stars_test: 1});
 $("dither").onchange = e => api({dither: e.target.checked});
+$("album").onchange = e => api({album: e.target.checked});
+$("particles").onchange = e => api({particles: e.target.checked});
+$("stereo").onchange = e => api({stereo: e.target.checked});
+$("sflip").onchange = e => api({stereo_flip: e.target.checked});
 $("engine").onchange = e => api({engine: +e.target.value});
 $("abtoggle").onclick = () => api({ab: !abOn});
 const vote = v => fetch("/api", {method:"POST", body: JSON.stringify({vote: v})}).then(r => r.text()).then(t => toast(t === "saved" ? "picked, next one…" : t));

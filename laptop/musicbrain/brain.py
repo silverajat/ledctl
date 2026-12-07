@@ -36,6 +36,7 @@ from prefs import Prefs, KNOBS
 from show import PALETTES
 from songmap import SongMap
 from cinema import Screen, INTENSITY
+from album import AlbumArt
 import audio_in
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -252,6 +253,9 @@ class Engine:
         self.board = Board(board)
         self.A = Analyzer(src.sr, hop=HOP)
         self.D = Director(leds)
+        self.album = AlbumArt()                                  # colours from the album art of what's playing
+        self.album_seen = 0
+        self.album_on = True
         model = os.path.join(HERE, "ml", "yamnet.onnx")
         model = model if os.path.exists(model) else None
         self.G = GenreNet(src.sr, model) if model else None
@@ -361,6 +365,10 @@ class Engine:
             if self.board.mode != "off":
                 self.board.push(fr, self.D.stars.out if self.D.stars.enabled else None)
                 self.D.link_delay = self.board.link_delay()
+            if self.album.version != self.album_seen:                   # a new song's cover
+                self.album_seen = self.album.version
+                if self.album_on:
+                    self.D.set_album(self.album.hs)
             with self.lock:
                 self.frame = fr
                 self.frame2 = fr2
@@ -527,6 +535,15 @@ def make_handler(eng):
                     D.stars.test(eng.A.t, 3.0)
                 if "stars" in body:
                     D.stars.enabled = bool(body["stars"])
+                if "album" in body:
+                    eng.album_on = bool(body["album"])
+                    D.set_album(eng.album.hs if eng.album_on else None)
+                if "particles" in body:
+                    D.particles_on = bool(body["particles"])
+                if "stereo" in body:
+                    D.stereo_on = bool(body["stereo"])
+                if "stereo_flip" in body:
+                    D.stereo_flip = bool(body["stereo_flip"])
                 if "dither" in body:
                     eng.board.dither = bool(body["dither"])
                 if "engine" in body:
@@ -584,7 +601,11 @@ def make_handler(eng):
                            "mode": {"set": eng.modes.setting, "active": eng.modes.active, "why": eng.modes.reason,
                                     "screen": eng.screen_on, "screen_ok": (eng.screen.ok if eng.screen else None),
                                     "screen_err": (eng.screen.err if eng.screen else "")},
-                           "src": eng.src.name, "sr": eng.src.sr}
+                           "src": eng.src.name, "sr": eng.src.sr,
+                           "album": {"on": eng.album_on, "status": eng.album.status, "title": eng.album.title,
+                                     "cols": [list((np.array(__import__("colorsys").hsv_to_rgb(h, s, 1.0)) * 255).astype(int))
+                                              for h, s in (eng.album.hs or [])]},
+                           "fx": {"particles": eng.D.particles_on, "stereo": eng.D.stereo_on, "flip": eng.D.stereo_flip}}
                     self.wfile.write(("data: " + jdump(msg) + "\n\n").encode())
                     self.wfile.flush()
                     time.sleep(1 / 60)
