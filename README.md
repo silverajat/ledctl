@@ -101,6 +101,11 @@ flowchart LR
   working.
 - **UART input with a glitch filter** (the line only changes after 5 equal samples) against crosstalk from
   the strip pins next to it.
+- **Smooth fades (the pixel engine):** the laptop can send linear levels; the FPGA does the brightness
+  curve (v² + 2v, 16 bits) and temporal dithering, refreshing the strip continuously at ~265 Hz so dark
+  fades get the in-between steps 8-bit LEDs don't have. The dither pattern comes from the refresh count,
+  the LED number and the colour (bit-reversed), so it needs no per-LED memory: the same block is meant to
+  go onto a Tiny Tapeout chip. Testbench: `tb_dither.v` (every level from ¼ step up averages to its target).
 - **Star PWM** on two spare MOSFET outputs: set by a 5-byte command, 8-bit duty at ~26 kHz from a
   set/reset flop, forced off when frames stop. The laptop sends the level as one extra pixel after the
   strip, and the ESP32 turns it into the command.

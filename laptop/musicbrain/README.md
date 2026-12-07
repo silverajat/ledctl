@@ -47,6 +47,8 @@ The director works like a club lighting operator (LJ):
 - the strip is 8 virtual fixtures; layers are a base colour, one moving look and at most one accent
 - looks: wash, bassfloor, bounce, stripes, sweep, chase, scanner, split, punch, swell, peak, build,
   in three styles (smooth for R&B / chill, punchy for hip-hop, club for EDM / pop / rock)
+- song structure: a section that comes back gets the look and colours it had last time (chorus 2 looks like
+  chorus 1, drop 2 like drop 1), like an operator's cue list
 - phrases: a look holds for a section, varies every 4 bars, changes with the next section; build-ups close
   in and speed up, the beat before a drop goes dark, the drop hits
 - colours: genre picks the family, the key picks the palette, the bass note picks the lead colour;
