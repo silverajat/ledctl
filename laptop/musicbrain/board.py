@@ -38,12 +38,16 @@ class Board:
         self.rate = 0.0
         self.alive = True
         self.dev = {}             # the board's own state (mode, frames it forwarded, bad frames, current)
+        self.dither = True        # smooth fades: the FPGA does brightness correction + temporal dithering
         if mode != "off":
             threading.Thread(target=self._run, daemon=True).start()
 
     def push(self, rgb, stars=None):
         """rgb: (n, 3) uint8, perceptual (as shown on the bench); stars: (pin 4, pin 2) levels 0..1"""
-        f = GAMMA[rgb]
+        if self.dither and (self.dev or {}).get("d") == 1:
+            f = np.where(rgb < 8, 0, rgb).astype(np.uint8)      # linear: the FPGA corrects and dithers
+        else:
+            f = GAMMA[rgb]
         if stars is not None:
             # one extra pixel after the strip: its B drives J4 pin 4, its G J4 pin 2 (the board takes it off)
             b, g = (int(round(255 * min(1.0, max(0.0, v)) ** 2.2)) for v in stars)
@@ -56,7 +60,7 @@ class Board:
         s = {"status": self.status, "fps": round(self.rate, 1)}
         d = self.dev
         if d:
-            s["dev"] = {k: d.get(k) for k in ("mode", "fps", "n", "fbad", "ma", "cap", "frx", "fws", "fpga", "st", "ff")}
+            s["dev"] = {k: d.get(k) for k in ("mode", "fps", "n", "fbad", "ma", "cap", "frx", "fws", "fpga", "st", "ff", "d")}
         return s
 
     # ------------------------------------------------------------------
@@ -105,13 +109,18 @@ class Board:
                 f = self.frame
                 n = len(f)
                 dn = (self.dev or {}).get("n")
+                dd = (self.dev or {}).get("d")
+                if dd is not None and dd != int(self.dither):
+                    self.n_sent = None
                 if dn is not None and self.strip_n and dn != self.strip_n:
                     self.n_sent = None            # the board forgot (reboot / fresh flash): tell it again
                 if self.strip_n != self.n_sent:
-                    s.write(f"n={self.strip_n}\n".encode())
+                    s.write(f"n={self.strip_n}&d={int(self.dither)}\n".encode())
                     self.n_sent = self.strip_n
                     if self.dev:
                         self.dev["n"] = self.strip_n   # until the board's next report
+                        if "d" in self.dev:
+                            self.dev["d"] = int(self.dither)
                 data = f.tobytes()
                 s.write(bytes([0xA8, n & 0xFF, n >> 8]) + data + bytes([sum(data) & 0xFF]))   # checksummed
                 if time.time() - last_q > 2.0:   # ask the board for its state ("?" -> one JSON line)
@@ -185,13 +194,18 @@ class Board:
                 f = self.frame
                 n = len(f)
                 dn = (self.dev or {}).get("n")
+                dd = (self.dev or {}).get("d")
+                if dd is not None and dd != int(self.dither):
+                    self.n_sent = None
                 if dn is not None and self.strip_n and dn != self.strip_n:
                     self.n_sent = None
                 if self.strip_n != self.n_sent:
-                    await c.write_gatt_char(CMD, f"n={self.strip_n}".encode(), response=True)
+                    await c.write_gatt_char(CMD, f"n={self.strip_n}&d={int(self.dither)}".encode(), response=True)
                     self.n_sent = self.strip_n
                     if self.dev:
                         self.dev["n"] = self.strip_n
+                        if "d" in self.dev:
+                            self.dev["d"] = int(self.dither)
                 for off in range(0, n, per):
                     k = min(per, n - off)
                     last = 1 if off + k >= n else 0

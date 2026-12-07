@@ -76,7 +76,7 @@ POOLS = {
 }
 # steps per beat for stepping looks
 RATE = {"smooth": (0.25, 0.25, 0.5, 0.5), "punchy": (0.5, 0.5, 1.0, 1.0), "club": (0.5, 1.0, 1.0, 2.0)}
-BLACK = 16 / 255             # below this a pixel is off (see _finish)
+BLACK = 8 / 255              # below this a pixel is off (see _finish); with dithering, 8..15 show as glints
 # brightness of each tier (the only thing that changes overall brightness, slowly)
 TIER_LEVEL = (0.45, 0.62, 0.80, 1.0)
 
@@ -565,6 +565,7 @@ class Director:
             self.root = 0
             self._revised, self._disagree, self._pick_on_section = False, 0, False
             self._pick_palette(A)
+            self._sec_reset()
         if getattr(self, "_pick_palette_now", False):
             self._pick_palette_now = False
             self._pick_palette(A)
@@ -582,6 +583,15 @@ class Director:
             self._pick_palette(A, step=1)
             self.sec_seq += 1
             self.variant += 1
+            self._sec_next(A)
+            cue = getattr(self, "drop_cue", None)
+            if cue:                                      # drop 2 gets drop 1's look and colours
+                self.sec_seq = cue[0]
+                self._set_palette(cue[1])
+                self.events.append(("recall", cue[1]))
+                self.sec_start = (self.sec_seq, self.palette.name)
+            else:
+                self.drop_cue = (self.sec_seq, self.palette.name)
             self._set_look(self._pool(style, 3), A, fade=0.0)
             self._accent("drop", A, self.cols.c(2))
             self.last_change_bar = A.bar
@@ -603,6 +613,7 @@ class Director:
 
         if not A.beat_tick:
             return
+        self._sec_add(A)
         if not A.downbeat:
             if A.locked or A.beat - self.last_change_beat < 8:
                 return
@@ -620,6 +631,7 @@ class Director:
                 self._pick_palette(A, step=1)
             self.sec_seq += 1
             self.variant += 1
+            self._sec_next(A)
         elif bars > 0 and bars % 4 == 0:
             self.variant += 1                            # a variation every 4 bars: direction, grouping
             self.dir = -self.dir if random.random() < 0.5 else self.dir
@@ -652,6 +664,50 @@ class Director:
             self.last_change_bar = A.bar
             self.last_change_beat = A.beat
         self._set_look(name, A)
+
+    # ---- song structure memory: a section that comes back gets the same look and colours (chorus 2 looks
+    # like chorus 1), like a lighting operator's cue list. Songs repeat in order, so when the section that
+    # just ended matches an earlier one, the next section is lit like the one that followed it last time.
+    def _sec_reset(self):
+        self.drop_cue = None
+        self.secmem, self.sec_sum, self.sec_n = [], None, 0
+        self.song_sum, self.song_n, self.sec_last_beat = None, 0, -1
+        self.sec_start = (self.sec_seq, self.palette.name)
+
+    def _sec_add(self, A):
+        if not getattr(A, "beat_feat", None) or A.beat == getattr(self, "sec_last_beat", -1):
+            return
+        if not hasattr(self, "secmem"):
+            self._sec_reset()
+        self.sec_last_beat = A.beat
+        fv = np.asarray(A.beat_feat[-1]["fv"], float)
+        self.sec_sum = fv.copy() if self.sec_sum is None else self.sec_sum + fv
+        self.sec_n += 1
+        self.song_sum = fv.copy() if self.song_sum is None else self.song_sum + fv
+        self.song_n += 1
+
+    def _sec_next(self, A):
+        if not hasattr(self, "secmem"):
+            self._sec_reset()
+        recall = None
+        if self.sec_n >= 16 and self.song_n > 0:                     # the section that ended (4+ bars)
+            mean = self.song_sum / self.song_n
+            v = self.sec_sum / self.sec_n - mean
+            best, bi = 0.0, -1
+            for i, m in enumerate(self.secmem):
+                u = m["vec"] - mean
+                c = float(v @ u / (np.linalg.norm(v) * np.linalg.norm(u) + 1e-9))
+                if c > best:
+                    best, bi = c, i
+            self.secmem.append({"vec": self.sec_sum / self.sec_n, "seq": self.sec_start[0], "pal": self.sec_start[1]})
+            if best > 0.85 and bi + 1 < len(self.secmem) - 1:
+                recall = self.secmem[bi + 1]                          # what came after it last time
+        self.sec_sum, self.sec_n = None, 0
+        if recall is not None:
+            self.sec_seq = recall["seq"]
+            self._set_palette(recall["pal"])
+            self.events.append(("recall", recall["pal"]))
+        self.sec_start = (self.sec_seq, self.palette.name)
 
     def _pool(self, style, tier):
         pool = POOLS[style][tier]

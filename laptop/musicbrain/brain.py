@@ -526,6 +526,8 @@ def make_handler(eng):
                     D.stars.test(eng.A.t, 3.0)
                 if "stars" in body:
                     D.stars.enabled = bool(body["stars"])
+                if "dither" in body:
+                    eng.board.dither = bool(body["dither"])
                 if body.get("newpal"):
                     D._new_palette(eng.A)
                 if body.get("mode") in ("auto", "music", "cinema"):

@@ -45,6 +45,7 @@ module ledctl_top (
     // extra lights on J4's spare MOSFET outputs while the strip runs on its data pin (e.g. a star string):
     // "S" g b sets their brightness 0-255 (G = J4 pin 2, B = J4 pin 4); off when the laptop's frames stop
     reg [7:0] star_g = 8'd0, star_b = 8'd0;
+    reg dither = 1'b0;          // 1: frames hold linear levels; brightness correction + temporal dithering here
     // frame packets: 0xA7, n_lo, n_hi, then n * (R, G, B). Two banks: one being shown, one being filled.
     reg [7:0] fb_mem [0:2047];        // bank 0 = 0..1023, bank 1 = 1024..2047
     reg wbank = 1'b0, sbank = 1'b1;   // write bank, show bank
@@ -91,6 +92,7 @@ module ledctl_top (
                         "N": nleds <= ({fb[0], fa} > 9'd300) ? 9'd300 : ({fb[0], fa} == 0 ? 9'd1 : {fb[0], fa});
                         "A": ws_mode <= fa[0];
                         "S": begin star_g <= fa; star_b <= fb; end
+                        "D": dither <= fa[0];
                         // "W" (bit timing) is accepted and ignored: the timing is fixed in the ws2812 module
                         default: ;
                     endcase
@@ -177,7 +179,7 @@ module ledctl_top (
     wire refresh = frame_done || (!live && ms_tick && ref_ms == 0);
     wire ws_out; wire [7:0] ws_frames;
     wire [10:0] fb_raddr; reg [7:0] fb_rdata;
-    ws2812 u_ws (.clk(clk), .start(refresh && ws_mode), .n(nleds), .live(live), .bank(sbank),
+    ws2812 u_ws (.clk(clk), .start(refresh && ws_mode), .n(nleds), .live(live), .bank(sbank), .dither(dither),
                  .ur(out_r), .ug(out_g), .ub(out_b), .rd_addr(fb_raddr), .rd_data(fb_rdata), .dout(ws_out), .frames(ws_frames));
     always @(posedge clk) fb_rdata <= fb_mem[fb_raddr];
     // J4 is driven through a low-side MOSFET: FPGA high = line low. So send the inverse:
@@ -231,7 +233,7 @@ module ledctl_top (
                 4'd8: tx_data <= snap_wsf;
                 4'd9: tx_data <= (star_g == 8'hFF) ? 8'hFE : star_g;     // what the FPGA holds for the stars
                 4'd10: tx_data <= (star_b == 8'hFF) ? 8'hFE : star_b;
-                default: tx_data <= {3'b000, pwm_r, pwm_g, pwm_b, ws_mode, live};   // flags (never 0xFF)
+                default: tx_data <= {2'b00, dither, pwm_r, pwm_g, pwm_b, ws_mode, live};   // flags (never 0xFF)
             endcase
             tx_go <= 1'b1;
             tx_idx <= tx_idx + 1'b1;
@@ -252,24 +254,47 @@ endmodule
 // WS2812B: 800 kHz, GRB order, MSB first. At 27 MHz: bit = 34 cycles (1.26 us), '0' high 11 (0.41 us),
 // '1' high 22 (0.81 us), then >= 300 us low to latch.
 module ws2812 (input wire clk, input wire start, input wire [8:0] n, input wire live, input wire bank,
+               input wire dither,
                input wire [7:0] ur, input wire [7:0] ug, input wire [7:0] ub,
                output reg [10:0] rd_addr = 0, input wire [7:0] rd_data, output reg dout = 1'b0,
                output reg [7:0] frames = 0);
     localparam T_BIT = 34, T_0H = 11, T_1H = 22, T_RES = 8100;
-    reg [2:0] st = 0;            // 0 idle, 1 fetch, 2 wait, 3 latch, 4 bits, 5 reset
+    reg [2:0] st = 0;            // 0 idle, 1 fetch, 2 wait, 3 correct, 6 latch, 4 bits, 5 reset
     reg [8:0] led = 0; reg [1:0] col = 0;   // col: 0 = G, 1 = R, 2 = B (wire order)
     reg [7:0] sh = 0; reg [2:0] bitn = 0; reg [13:0] cnt = 0;
     reg pend = 0;
+    reg bank_l = 0;              // the bank being sent, held for the whole refresh
+    reg [7:0] fcnt = 0;          // refresh counter: drives the dithering pattern
     // memory holds R, G, B per LED; the strip wants G, R, B
     wire [1:0] mcol = (col == 2'd0) ? 2'd1 : (col == 2'd1) ? 2'd0 : 2'd2;
+
+    // ---- the pixel engine: brightness correction + temporal dithering, no per-LED memory ----
+    // The frame holds linear levels v (0..255). Perceived brightness ~ v^2, so the LED level is
+    // g = v*v + 2v (0..65535: 8 whole steps + 8 fraction bits). The fraction is shown over time: on each
+    // refresh the LED gets the next step up when the fraction beats a threshold. The threshold is the
+    // refresh counter, offset per LED and colour and bit-reversed, so every LED cycles through all 256
+    // thresholds (the average is exact) in a well-spread order (no slow blinking), out of step with its
+    // neighbours. Levels under a quarter step are shown as off: dithering them would blink visibly.
+    reg [15:0] g = 0;
+    wire [7:0] ph = fcnt + {led[6:0], 1'b0} + led[8:1] * 8'd37 + {col, 6'd0};
+    wire [7:0] thr = {ph[0], ph[1], ph[2], ph[3], ph[4], ph[5], ph[6], ph[7]};
+    wire up = (g[7:0] > thr) && (g[15:8] != 8'hFF);
+    wire [7:0] dith = (g < 16'd64) ? 8'd0 : g[15:8] + up;
+
     always @(posedge clk) begin
         if (start) pend <= 1'b1;
         case (st)
-            3'd0: begin dout <= 1'b0; if (pend) begin pend <= 1'b0; led <= 0; col <= 0; st <= 3'd1; end end
-            3'd1: begin rd_addr <= {bank, 10'd0} + led * 2'd3 + mcol; st <= 3'd2; end
+            3'd0: begin
+                dout <= 1'b0;
+                if (pend || (dither && live)) begin     // dithering: refresh continuously (~265 Hz)
+                    pend <= 1'b0; led <= 0; col <= 0; bank_l <= bank; st <= 3'd1;
+                end
+            end
+            3'd1: begin rd_addr <= {bank_l, 10'd0} + led * 2'd3 + mcol; st <= 3'd2; end
             3'd2: st <= 3'd3;                                    // memory read latency
-            3'd3: begin
-                sh <= live ? rd_data : (col == 2'd0 ? ug : col == 2'd1 ? ur : ub);
+            3'd3: begin g <= rd_data * rd_data + {rd_data, 1'b0}; st <= 3'd6; end
+            3'd6: begin
+                sh <= !live ? (col == 2'd0 ? ug : col == 2'd1 ? ur : ub) : dither ? dith : rd_data;
                 bitn <= 0; cnt <= 0; st <= 3'd4;
             end
             3'd4: begin
@@ -287,7 +312,13 @@ module ws2812 (input wire clk, input wire start, input wire [8:0] n, input wire 
                     end
                 end else cnt <= cnt + 1'b1;
             end
-            3'd5: begin dout <= 1'b0; if (cnt == T_RES) begin st <= 3'd0; frames <= (frames == 8'd253) ? 8'd0 : frames + 1'b1; end else cnt <= cnt + 1'b1; end
+            3'd5: begin
+                dout <= 1'b0;
+                if (cnt == T_RES) begin
+                    st <= 3'd0; fcnt <= fcnt + 1'b1;
+                    frames <= (frames == 8'd253) ? 8'd0 : frames + 1'b1;
+                end else cnt <= cnt + 1'b1;
+            end
             default: st <= 3'd0;
         endcase
     end
