@@ -50,7 +50,8 @@ async def main(target, path):
         lambda d, ad: d.name == "ledctl" or SVC in [u.lower() for u in (ad.service_uuids or [])], timeout=10.0)
     if not dev:
         sys.exit("board not found over Bluetooth (is it powered? is something else connected to it?)")
-    async with BleakClient(dev) as c:
+    # ask the board for its services every time: Windows otherwise reuses a cached list from older firmware
+    async with BleakClient(dev, winrt=dict(use_cached_services=False)) as c:
         mtu = getattr(c, "mtu_size", 185) or 185
         chunk = max(20, min(480, mtu - 3 - 5))
         replies = asyncio.Queue()

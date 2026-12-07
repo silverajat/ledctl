@@ -181,7 +181,7 @@ class Board:
         if not dev:
             self.status = "board not found (USB or Bluetooth)"
             return False
-        async with BleakClient(dev) as c:
+        async with BleakClient(dev, winrt=dict(use_cached_services=False)) as c:   # no stale service list
             mtu = getattr(c, "mtu_size", 185) or 185
             per = max(10, min(BLE_LEDS, (min(mtu, 512) - 3 - 3) // 3))   # LEDs per write (small: never cut off)
             self.status = f"Bluetooth ({per} LEDs/packet, MTU {mtu})"
