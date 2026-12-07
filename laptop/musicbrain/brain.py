@@ -528,6 +528,10 @@ def make_handler(eng):
                     D.stars.enabled = bool(body["stars"])
                 if "dither" in body:
                     eng.board.dither = bool(body["dither"])
+                if "engine" in body:
+                    eng.board.engine = int(np.clip(int(body["engine"]), 0, 2))
+                if "tt_addr" in body:
+                    eng.board.tt_addr = int(np.clip(int(body["tt_addr"]), 0, 1023))
                 if body.get("newpal"):
                     D._new_palette(eng.A)
                 if body.get("mode") in ("auto", "music", "cinema"):

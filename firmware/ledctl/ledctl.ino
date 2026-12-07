@@ -61,6 +61,8 @@ struct State {
   uint16_t nleds = 100; // LEDs on the addressable strip
   uint8_t t0h = 11, t1h = 22, tbit = 34;   // WS2812 bit timing in FPGA clock cycles (27 MHz)
   uint8_t dither = 0;  // 1: laptop frames are linear; the FPGA corrects brightness and dithers (not saved)
+  uint8_t engine = 0;  // light engine: 0 FPGA, 1 the chip design emulated in the FPGA, 2 the Tiny Tapeout chip
+  uint16_t ttaddr = 0; // the chip's project number on the Tiny Tapeout mux
 } st;
 
 // ---------- per-LED frames from the laptop (USB or BLE) -> FPGA ----------
@@ -267,6 +269,10 @@ void pushMode(bool force = false) {
   if (force || ratio != sentRatio) { sendFrame('T', ratio, 8); sentRatio = ratio; }
   static uint8_t sentD = 255;
   if (force || st.dither != sentD) { sendFrame('D', st.dither); sentD = st.dither; }
+  static uint8_t sentK = 255; static uint16_t sentTA = 0xFFFF;
+  if (force || st.engine != sentK || st.ttaddr != sentTA) {
+    sendFrame('K', st.engine, st.ttaddr & 0xFF, st.ttaddr >> 8); sentK = st.engine; sentTA = st.ttaddr;
+  }
 }
 
 void forceResendAll() {
@@ -333,7 +339,7 @@ float frameRate() {
 String stateJson() {
   char buf[600];
   snprintf(buf, sizeof(buf),
-           "{\"mode\":\"%s\",\"h\":%u,\"s\":%u,\"v\":%u,\"sens\":%u,\"beats\":%lu,\"ma\":%d,\"cap\":%d,\"ph\":%u,\"fpga\":\"%s\",\"lv\":%d,\"mic\":%d,\"sb\":%d,\"sm\":%d,\"sh\":%d,\"nf\":%d,\"raw\":[%u,%u,%u,%u],\"bpm\":%d,\"lk\":%d,\"study\":\"%s\",\"n\":%u,\"fps\":%d,\"w\":\"%u,%u,%u\",\"frx\":%u,\"fws\":%u,\"fbad\":%lu,\"st\":\"%u,%u,%lu,%d,%d\",\"ff\":%d,\"d\":%u}",
+           "{\"mode\":\"%s\",\"h\":%u,\"s\":%u,\"v\":%u,\"sens\":%u,\"beats\":%lu,\"ma\":%d,\"cap\":%d,\"ph\":%u,\"fpga\":\"%s\",\"lv\":%d,\"mic\":%d,\"sb\":%d,\"sm\":%d,\"sh\":%d,\"nf\":%d,\"raw\":[%u,%u,%u,%u],\"bpm\":%d,\"lk\":%d,\"study\":\"%s\",\"n\":%u,\"fps\":%d,\"w\":\"%u,%u,%u\",\"frx\":%u,\"fws\":%u,\"fbad\":%lu,\"st\":\"%u,%u,%lu,%d,%d\",\"ff\":%d,\"d\":%u,\"k\":%u,\"ta\":%u}",
            MODE_NAMES[st.mode], st.hue, st.sat, st.bri, st.sens, (unsigned long)beats, currentMa,
            (int)lroundf(capScale * 100), partyHue, fpgaStatus.substring(0, 40).c_str(),
            (int)lroundf(au.env * 100), au.live() ? (int)au.raw[0] : -1,
@@ -341,7 +347,7 @@ String stateJson() {
            (int)lroundf(au.lvl.x), au.raw[0], au.raw[1], au.raw[2], au.raw[3],
            (int)lroundf(au.tracker.bpm()), au.locked() ? 1 : 0, st.mode == M_STUDY ? studyText().c_str() : "",
            st.nleds, (int)frameRate(), st.t0h, st.t1h, st.tbit, fpgaRx, fpgaWs, (unsigned long)frameBad,
-           sentSG, sentSB, (unsigned long)starCmds, fpgaStarG, fpgaStarB, fpgaFlags, st.dither);
+           sentSG, sentSB, (unsigned long)starCmds, fpgaStarG, fpgaStarB, fpgaFlags, st.dither, st.engine, st.ttaddr);
   return String(buf);
 }
 
@@ -360,6 +366,8 @@ bool applyParam(const String &k, const String &v) {
   if (k == "sens") { st.sens = constrain(v.toInt(), 1, 10); return true; }
   if (k == "n") { st.nleds = constrain(v.toInt(), 1, MAX_LEDS); return true; }
   if (k == "d") { st.dither = v.toInt() ? 1 : 0; return true; }
+  if (k == "k") { st.engine = constrain(v.toInt(), 0, 2); return true; }
+  if (k == "ta") { st.ttaddr = constrain(v.toInt(), 0, 1023); return true; }
   if (k == "w") {                       // "w=t0h,t1h,tbit" in 27 MHz cycles
     int c1 = v.indexOf(','), c2 = v.indexOf(',', c1 + 1);
     if (c1 > 0 && c2 > c1) {

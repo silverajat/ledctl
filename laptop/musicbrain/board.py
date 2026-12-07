@@ -39,6 +39,8 @@ class Board:
         self.alive = True
         self.dev = {}             # the board's own state (mode, frames it forwarded, bad frames, current)
         self.dither = True        # smooth fades: the FPGA does brightness correction + temporal dithering
+        self.engine = 0           # light engine: 0 FPGA, 1 the chip design emulated in the FPGA, 2 the real chip
+        self.tt_addr = 0          # the chip's project number on the Tiny Tapeout mux
         if mode != "off":
             threading.Thread(target=self._run, daemon=True).start()
 
@@ -60,7 +62,7 @@ class Board:
         s = {"status": self.status, "fps": round(self.rate, 1)}
         d = self.dev
         if d:
-            s["dev"] = {k: d.get(k) for k in ("mode", "fps", "n", "fbad", "ma", "cap", "frx", "fws", "fpga", "st", "ff", "d")}
+            s["dev"] = {k: d.get(k) for k in ("mode", "fps", "n", "fbad", "ma", "cap", "frx", "fws", "fpga", "st", "ff", "d", "k")}
         return s
 
     # ------------------------------------------------------------------
@@ -110,17 +112,20 @@ class Board:
                 n = len(f)
                 dn = (self.dev or {}).get("n")
                 dd = (self.dev or {}).get("d")
-                if dd is not None and dd != int(self.dither):
+                if (dd is not None and dd != int(self.dither)) or \
+                        ((self.dev or {}).get("k") not in (None, self.engine)):
                     self.n_sent = None
                 if dn is not None and self.strip_n and dn != self.strip_n:
                     self.n_sent = None            # the board forgot (reboot / fresh flash): tell it again
                 if self.strip_n != self.n_sent:
-                    s.write(f"n={self.strip_n}&d={int(self.dither)}\n".encode())
+                    s.write(f"n={self.strip_n}&d={int(self.dither)}&k={self.engine}&ta={self.tt_addr}\n".encode())
                     self.n_sent = self.strip_n
                     if self.dev:
                         self.dev["n"] = self.strip_n   # until the board's next report
                         if "d" in self.dev:
                             self.dev["d"] = int(self.dither)
+                        if "k" in self.dev:
+                            self.dev["k"] = self.engine
                 data = f.tobytes()
                 s.write(bytes([0xA8, n & 0xFF, n >> 8]) + data + bytes([sum(data) & 0xFF]))   # checksummed
                 if time.time() - last_q > 2.0:   # ask the board for its state ("?" -> one JSON line)
@@ -195,17 +200,20 @@ class Board:
                 n = len(f)
                 dn = (self.dev or {}).get("n")
                 dd = (self.dev or {}).get("d")
-                if dd is not None and dd != int(self.dither):
+                if (dd is not None and dd != int(self.dither)) or \
+                        ((self.dev or {}).get("k") not in (None, self.engine)):
                     self.n_sent = None
                 if dn is not None and self.strip_n and dn != self.strip_n:
                     self.n_sent = None
                 if self.strip_n != self.n_sent:
-                    await c.write_gatt_char(CMD, f"n={self.strip_n}&d={int(self.dither)}".encode(), response=True)
+                    await c.write_gatt_char(CMD, f"n={self.strip_n}&d={int(self.dither)}&k={self.engine}&ta={self.tt_addr}".encode(), response=True)
                     self.n_sent = self.strip_n
                     if self.dev:
                         self.dev["n"] = self.strip_n
                         if "d" in self.dev:
                             self.dev["d"] = int(self.dither)
+                        if "k" in self.dev:
+                            self.dev["k"] = self.engine
                 for off in range(0, n, per):
                     k = min(per, n - off)
                     last = 1 if off + k >= n else 0

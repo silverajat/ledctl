@@ -103,6 +103,8 @@ button:hover{border-color:#3a4150}
     <label><input type="checkbox" id="flip"> flip</label>
     <label><input type="checkbox" id="stars" checked> star lights</label>
     <label title="the FPGA corrects brightness and dithers over time: smooth fades in the dark"><input type="checkbox" id="dither" checked> smooth fades</label>
+    <label title="what turns frames into the strip signal">light engine
+      <select id="engine"><option value="0">FPGA</option><option value="1">my chip (emulated in the FPGA)</option><option value="2">my chip (Tiny Tapeout socket)</option></select></label>
     <button id="starstest">test stars (3 s)</button>
     <label>LEDs <select id="leds"><option>30</option><option>45</option><option>60</option><option>90</option><option>120</option><option selected>115</option></select></label>
     <label>brightness <input type="range" id="bright" min="0" max="1" step="0.05" value="1"></label>
@@ -196,7 +198,7 @@ function ui(m){
   $("src").textContent = `${m.src} · ${m.sr} Hz`;
   const bd = m.board && m.board.dev;
   $("board").textContent = m.board ? `strip: ${m.board.status}${m.board.fps ? " · sending " + m.board.fps + " fps" : ""}` +
-    (bd ? ` · board: ${bd.mode}, showing ${bd.fps} fps, ${bd.n} LEDs${bd.fbad ? ", " + bd.fbad + " bad frames" : ""}, ${bd.ma} mA${bd.d === 1 ? ", smooth fades" : ""}` : "") +
+    (bd ? ` · board: ${bd.mode}, showing ${bd.fps} fps, ${bd.n} LEDs${bd.fbad ? ", " + bd.fbad + " bad frames" : ""}, ${bd.ma} mA${bd.d === 1 ? ", smooth fades" : ""}${bd.k === 1 ? ", chip design (emulated)" : bd.k === 2 ? ", Tiny Tapeout chip" : ""}` : "") +
     (dd.stars ? ` · stars ${Math.round(Math.max(dd.stars[0], dd.stars[1]) * 100)}%` : "") : "";
   $("bpm").textContent = a.silent ? "—" : `${a.bpm.toFixed(0)}${a.locked ? "" : "?"}`;
   beatsEl.forEach((b,i) => b.classList.toggle("on", !a.silent && a.locked && i === a.bb && a.phase < 0.5));
@@ -214,6 +216,7 @@ function ui(m){
     $("plan2").textContent = p.next_drop != null ? `next drop in ${p.next_drop.toFixed(0)} s` : (m.known != null ? `${m.known} songs recorded` : p.status); }
   if (dd.bright != null && document.activeElement !== $("bright")) $("bright").value = dd.bright;
   if (dd.layout && document.activeElement !== $("layout")) $("layout").value = dd.layout;   // same on every open bench
+  if (bd && bd.k != null && document.activeElement !== $("engine")) $("engine").value = String(bd.k);
   $("amps").textContent = dd.amps.toFixed(2)+" A"; $("cpu").textContent = `cpu ${m.cpu}% of real time`;
 }
 
@@ -252,6 +255,7 @@ $("layout").onchange = e => api({layout: e.target.value});
 $("stars").onchange = e => api({stars: e.target.checked});
 $("starstest").onclick = () => api({stars_test: 1});
 $("dither").onchange = e => api({dither: e.target.checked});
+$("engine").onchange = e => api({engine: +e.target.value});
 $("abtoggle").onclick = () => api({ab: !abOn});
 const vote = v => fetch("/api", {method:"POST", body: JSON.stringify({vote: v})}).then(r => r.text()).then(t => toast(t === "saved" ? "picked, next one…" : t));
 $("v1").onclick = () => vote(1); $("v2").onclick = () => vote(2); $("v0").onclick = () => vote(0);

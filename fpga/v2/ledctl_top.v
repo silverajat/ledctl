@@ -24,7 +24,16 @@ module ledctl_top (
     output wire pwm_b,      // pin 73
     output wire led0_n,     // pin 74
     output wire led1_n,     // pin 75
-    output wire ws_direct   // pin 48 = J3 pin 3: WS2812B data straight from the FPGA (3.3 V, no resistor needed)
+    output wire ws_direct,  // pin 48 = J3 pin 3: WS2812B data straight from the FPGA (3.3 V, no resistor needed)
+    // Tiny Tapeout socket (J6/J7): the chip carrier
+    output wire tt_clk,          // pin 25
+    output wire tt_rst_n,        // pin 26
+    output wire [7:0] tt_ui,     // pins 34..27 (ui0..ui7)
+    input  wire [7:0] tt_uo,     // pins 11,13,15,16,17,18,19,20 (uo0..uo7)
+    output wire [7:0] tt_uio,    // pins 42..35 (uio0..uio7): config into the chip
+    output wire tt_ena,          // pin 76: ctrl_ena (project mux)
+    output wire tt_sel_inc,      // pin 77: ctrl_sel_inc
+    output wire tt_sel_rst_n     // pin 10: ctrl_sel_rst_n
 );
     // ---------------- reset ----------------
     reg [7:0] por = 0;
@@ -46,6 +55,8 @@ module ledctl_top (
     // "S" g b sets their brightness 0-255 (G = J4 pin 2, B = J4 pin 4); off when the laptop's frames stop
     reg [7:0] star_g = 8'd0, star_b = 8'd0;
     reg dither = 1'b0;          // 1: frames hold linear levels; brightness correction + temporal dithering here
+    reg [1:0] engine = 2'd0;    // light engine: 0 this FPGA, 1 the chip design emulated in this FPGA, 2 the real chip
+    reg [9:0] tt_addr = 10'd0;  // the chip's project number on the Tiny Tapeout mux
     // frame packets: 0xA7, n_lo, n_hi, then n * (R, G, B). Two banks: one being shown, one being filled.
     reg [7:0] fb_mem [0:2047];        // bank 0 = 0..1023, bank 1 = 1024..2047
     reg wbank = 1'b0, sbank = 1'b1;   // write bank, show bank
@@ -93,6 +104,7 @@ module ledctl_top (
                         "A": ws_mode <= fa[0];
                         "S": begin star_g <= fa; star_b <= fb; end
                         "D": dither <= fa[0];
+                        "K": begin engine <= fa[1:0]; tt_addr <= {rx_byte[1:0], fb}; end
                         // "W" (bit timing) is accepted and ignored: the timing is fixed in the ws2812 module
                         default: ;
                     endcase
@@ -179,13 +191,84 @@ module ledctl_top (
     wire refresh = frame_done || (!live && ms_tick && ref_ms == 0);
     wire ws_out; wire [7:0] ws_frames;
     wire [10:0] fb_raddr; reg [7:0] fb_rdata;
-    ws2812 u_ws (.clk(clk), .start(refresh && ws_mode), .n(nleds), .live(live), .bank(sbank), .dither(dither),
-                 .ur(out_r), .ug(out_g), .ub(out_b), .rd_addr(fb_raddr), .rd_data(fb_rdata), .dout(ws_out), .frames(ws_frames));
+    wire [10:0] ws_raddr;
+    wire fpga_engine = (engine == 2'd0);
+    ws2812 u_ws (.clk(clk), .start(refresh && ws_mode && fpga_engine), .n(nleds), .live(live && fpga_engine), .bank(sbank),
+                 .dither(dither), .ur(out_r), .ug(out_g), .ub(out_b), .rd_addr(ws_raddr), .rd_data(fb_rdata),
+                 .dout(ws_out), .frames(ws_frames));
     always @(posedge clk) fb_rdata <= fb_mem[fb_raddr];
+
+    // ---------------- the pixel-engine chip (Tiny Tapeout), real or emulated ----------------
+    // The chip asks for bytes (REQ toggles) and restarts its stream at each refresh (SOF toggles); this side
+    // serves N, the two star levels, then the frame in the strip's wire order (G, R, B) from the frame buffer.
+    wire chip_on  = !fpga_engine;
+    wire [7:0] chip_cfg = {5'd0, dither, dither, live && ws_mode};     // GAMMA, DITHER, RUN
+    reg  [7:0] cbyte = 8'd0;                                               // byte served to the chip
+    // emulated: the very same Verilog that goes onto the chip
+    wire [7:0] emu_uo, emu_uio_out, emu_uio_oe;
+    tt_um_silverajat_ledctl_pixel u_chip (.ui_in(cbyte), .uo_out(emu_uo), .uio_in(chip_cfg), .uio_out(emu_uio_out),
+                                          .uio_oe(emu_uio_oe), .ena(1'b1), .clk(clk), .rst_n(engine == 2'd1));
+    // the real chip: outputs come back across the socket, so sync REQ / SOF before using them
+    reg [7:0] uo_s1 = 0, uo_s2 = 0;
+    always @(posedge clk) begin uo_s1 <= tt_uo; uo_s2 <= uo_s1; end
+    wire [7:0] chip_uo = (engine == 2'd2) ? uo_s2 : emu_uo;
+    reg  req_d = 0, sof_d = 0, rd_wait = 0, rd_wait2 = 0;
+    reg  [9:0] sidx = 0;                 // byte index in this refresh's stream
+    reg  [8:0] pled = 0; reg [1:0] pcol = 0; reg pbank = 0;
+    reg  [10:0] srv_addr = 0;
+    wire [1:0] pmcol = (pcol == 2'd0) ? 2'd1 : (pcol == 2'd1) ? 2'd0 : 2'd2;   // memory R,G,B -> wire G,R,B
+    always @(posedge clk) begin
+        req_d <= chip_uo[1]; sof_d <= chip_uo[2];
+        rd_wait2 <= rd_wait; rd_wait <= 1'b0;
+        if (rd_wait2) cbyte <= fb_rdata;
+        if (chip_uo[2] != sof_d) begin sidx <= 0; pled <= 0; pcol <= 0; pbank <= sbank; end
+        else if (chip_uo[1] != req_d) begin
+            sidx <= sidx + 1'b1;
+            case (sidx)
+                10'd0: cbyte <= (nleds > 9'd255) ? 8'd255 : nleds[7:0];
+                10'd1: cbyte <= star_g;
+                10'd2: cbyte <= star_b;
+                default: begin
+                    srv_addr <= {pbank, 10'd0} + pled * 2'd3 + pmcol;
+                    rd_wait <= 1'b1;
+                    if (pcol == 2'd2) begin pcol <= 2'd0; pled <= pled + 1'b1; end else pcol <= pcol + 1'b1;
+                end
+            endcase
+        end
+    end
+    assign fb_raddr = chip_on ? srv_addr : ws_raddr;
+    // the real chip: clock (forwarded with an output DDR), reset, bytes, config, and the project mux
+    ODDR u_ttclk (.D0(engine == 2'd2), .D1(1'b0), .TX(1'b0), .CLK(clk), .Q0(tt_clk), .Q1());
+    // select project tt_addr: ena low, pulse sel_rst_n, pulse sel_inc tt_addr times, ena high, release reset
+    reg [2:0] tsel = 0; reg [9:0] tcount = 0; reg [5:0] tdiv = 0;
+    reg t_ena = 0, t_inc = 0, t_srst = 1, t_rst = 0;
+    reg [1:0] engine_d = 0;
+    always @(posedge clk) begin
+        engine_d <= engine;
+        tdiv <= tdiv + 1'b1;                                  // ~2.4 us steps
+        if (engine != engine_d) begin tsel <= 3'd1; t_ena <= 0; t_rst <= 0; t_inc <= 0; t_srst <= 1; tcount <= 0; end
+        else if (engine == 2'd2 && tdiv == 0) begin
+            case (tsel)
+                3'd1: begin t_srst <= 0; tsel <= 3'd2; end
+                3'd2: begin t_srst <= 1; tsel <= 3'd3; end
+                3'd3: if (tcount == tt_addr) tsel <= 3'd5; else begin t_inc <= 1; tsel <= 3'd4; end
+                3'd4: begin t_inc <= 0; tcount <= tcount + 1'b1; tsel <= 3'd3; end
+                3'd5: begin t_ena <= 1; tsel <= 3'd6; end
+                3'd6: begin t_rst <= 1; tsel <= 3'd0; end      // running
+                default: ;
+            endcase
+        end else if (engine != 2'd2) begin t_ena <= 0; t_rst <= 0; t_inc <= 0; t_srst <= 1; end
+    end
+    assign tt_ena = t_ena; assign tt_sel_inc = t_inc; assign tt_sel_rst_n = t_srst; assign tt_rst_n = t_rst;
+    assign tt_ui  = (engine == 2'd2) ? cbyte : 8'd0;
+    assign tt_uio = (engine == 2'd2) ? chip_cfg : 8'd0;
+
+    // strip and stars: from this FPGA's engine, or from the chip
+    wire ws_sel = chip_on ? chip_uo[0] : ws_out;
     // J4 is driven through a low-side MOSFET: FPGA high = line low. So send the inverse:
     // idle (line low) = pin high. A 1 k pull-up from J4 pin 1 (+5V) to J4 pin 3 makes the line's high level.
-    assign ws_direct = ws_out;
-    assign pwm_r = ws_mode ? ~ws_out : a_r;
+    assign ws_direct = ws_sel;
+    assign pwm_r = ws_mode ? ~ws_sel : a_r;
     // star PWM from a set/reset flop (equality compares only, no carry-chain compare): on at the start of each
     // PWM period if the level isn't 0, off when the counter reaches the level
     reg st_g = 1'b0, st_b = 1'b0;
@@ -196,8 +279,8 @@ module ledctl_top (
             if (pcnt == star_b) st_b <= 1'b0;
         end
     end
-    assign pwm_g = ws_mode ? (live && st_g) : a_g;
-    assign pwm_b = ws_mode ? (live && st_b) : a_b;
+    assign pwm_g = ws_mode ? (live && (chip_on ? chip_uo[3] : st_g)) : a_g;
+    assign pwm_b = ws_mode ? (live && (chip_on ? chip_uo[4] : st_b)) : a_b;
 
     // ---------------- telemetry -> ESP32 ----------------
     // every 10 ms and immediately on a beat: 0xFF, loud, level, beat count, bass, mid, high (all 0-254)
@@ -233,7 +316,7 @@ module ledctl_top (
                 4'd8: tx_data <= snap_wsf;
                 4'd9: tx_data <= (star_g == 8'hFF) ? 8'hFE : star_g;     // what the FPGA holds for the stars
                 4'd10: tx_data <= (star_b == 8'hFF) ? 8'hFE : star_b;
-                default: tx_data <= {2'b00, dither, pwm_r, pwm_g, pwm_b, ws_mode, live};   // flags (never 0xFF)
+                default: tx_data <= {engine == 2'd2, engine == 2'd1, dither, pwm_r, pwm_g, pwm_b, ws_mode, live};   // flags
             endcase
             tx_go <= 1'b1;
             tx_idx <= tx_idx + 1'b1;
