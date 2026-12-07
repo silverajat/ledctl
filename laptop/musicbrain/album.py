@@ -5,7 +5,8 @@ controls (GSMTC); this reads it every couple of seconds, and when the song chang
 colours: hues that cover a good part of the image, saturated enough to be colours (grey, black and white parts
 don't count: the strip never shows white). Two to four of them become the song's palette.
 
-Needs (Windows): pip install winsdk pillow. Without them, or for a black-and-white cover, it returns nothing
+Needs (Windows): pip install pillow winrt-runtime winrt-Windows.Media.Control winrt-Windows.Storage.Streams
+winrt-Windows.Foundation (or the older winsdk). Without them, or for a black-and-white cover, it returns nothing
 and the director keeps the genre's palettes.
 """
 import asyncio
@@ -62,8 +63,12 @@ def cover_palette(img_bytes, max_cols=4):
 
 async def _now_playing():
     """(title, artist, cover bytes or None) of the current media session, or None"""
-    from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as M
-    from winsdk.windows.storage.streams import Buffer, DataReader, InputStreamOptions
+    try:
+        from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as M
+        from winrt.windows.storage.streams import Buffer, DataReader, InputStreamOptions
+    except ImportError:
+        from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as M
+        from winsdk.windows.storage.streams import Buffer, DataReader, InputStreamOptions
     mgr = await M.request_async()
     s = mgr.get_current_session()
     if s is None:
@@ -94,10 +99,13 @@ class AlbumArt:
 
     def _run(self):
         try:
-            import winsdk  # noqa: F401
             import PIL  # noqa: F401
+            try:
+                import winrt.windows.media.control  # noqa: F401
+            except ImportError:
+                import winsdk  # noqa: F401
         except Exception:
-            self.status = "off (pip install winsdk pillow)"
+            self.status = "off (pip install pillow winrt-Windows.Media.Control winrt-Windows.Storage.Streams)"
             return
         loop = asyncio.new_event_loop()
         while True:

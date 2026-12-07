@@ -6,7 +6,7 @@ everything the brain is hearing, is shown on the light bench at http://localhost
 
 ## Run (Windows, Python 3.13)
 ```sh
-pip install numpy pyaudiowpatch onnxruntime pyserial bleak winsdk pillow
+pip install numpy pyaudiowpatch onnxruntime pyserial bleak pillow winrt-runtime winrt-Windows.Media.Control winrt-Windows.Storage.Streams winrt-Windows.Foundation winrt-Windows.Foundation.Collections
 python brain.py                    # live: whatever the laptop is playing
 python brain.py --wav song.wav     # a file instead
 python brain.py --leds 115 --board usb|ble|off
