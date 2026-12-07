@@ -2,10 +2,15 @@
 // Same command sequence as openFPGALoader's Gowin SRAM load (TN653 / UG290).
 //   ESP GPIO0 -> TMS, GPIO1 -> TCK, GPIO3 -> TDI, GPIO10 <- TDO   (100 R series on the board)
 // Pins are released (inputs) when done so the CH347 header can still be used.
+//
+// The bitstream lives in its own flash partition ("fpga", see partitions.csv), so it can be updated over
+// Bluetooth without touching the firmware. Image = 16-byte header + data:
+//   "LFPG", data length (u32), Gowin checksum for the JTAG load (u32), CRC-32 of the data (u32)
 #pragma once
 #include <Arduino.h>
 #include "soc/gpio_reg.h"
-#include "fpga_bits.h"
+#include "esp_partition.h"
+#include "esp_rom_crc.h"
 
 namespace fpga {
 
@@ -57,6 +62,50 @@ static void shift(bool ir, const uint8_t *tdi, uint8_t *tdo, uint32_t len) {
   clk(0, 0);                    // Idle
 }
 
+// Shift a long TDI stream read from flash in chunks: one DR scan, exit on the very last bit.
+static bool shiftFromFlash(const esp_partition_t *p, uint32_t off, uint32_t nbytes) {
+  static uint8_t buf[4096];
+  clk(1, 0); clk(0, 0); clk(0, 0);    // Select-DR, Capture, Shift
+  uint32_t done = 0;
+  while (done < nbytes) {
+    uint32_t n = min((uint32_t)sizeof(buf), nbytes - done);
+    if (esp_partition_read(p, off + done, buf, n) != ESP_OK) return false;
+    for (uint32_t i = 0; i < n * 8; i++) {
+      bool last = (done + n == nbytes) && (i == n * 8 - 1);
+      clk(last, (buf[i >> 3] >> (i & 7)) & 1);
+    }
+    done += n;
+  }
+  clk(1, 0); clk(0, 0);               // Update, Idle
+  return true;
+}
+
+struct Image { const esp_partition_t *part; uint32_t len, csum; };
+
+static const esp_partition_t *partition() {
+  return esp_partition_find_first((esp_partition_type_t)0x40, (esp_partition_subtype_t)0x00, "fpga");
+}
+
+// checks the stored image; returns an empty string if it's good
+static String image(Image &im) {
+  im.part = partition();
+  if (!im.part) return "no fpga partition";
+  uint32_t h[4];
+  esp_partition_read(im.part, 0, h, 16);
+  if (h[0] != 0x4750464Cu) return "no FPGA image";          // "LFPG"
+  im.len = h[1]; im.csum = h[2];
+  if (im.len == 0 || im.len + 16 > im.part->size) return "bad FPGA image";
+  static uint8_t buf[4096];
+  uint32_t crc = 0;
+  for (uint32_t o = 0; o < im.len; o += sizeof(buf)) {
+    uint32_t n = min((uint32_t)sizeof(buf), im.len - o);
+    esp_partition_read(im.part, 16 + o, buf, n);
+    crc = esp_rom_crc32_le(crc, buf, n);
+  }
+  if (crc != h[3]) return "FPGA image CRC error";
+  return "";
+}
+
 static void cmd(uint8_t c) { shift(true, &c, nullptr, 8); idleClocks(6); }
 
 static uint32_t reg32(uint8_t c) {
@@ -79,6 +128,9 @@ static void release() {
 
 // returns a short status string for logging / the app
 static String load() {
+  Image im;
+  String bad = image(im);
+  if (bad.length()) return bad;
   pinMode(P_TDO, INPUT);
   REG_WRITE(GPIO_OUT_W1TC_REG, M_TCK | M_TDI);
   REG_WRITE(GPIO_OUT_W1TS_REG, M_TMS);
@@ -110,9 +162,9 @@ static String load() {
   cmd(CONFIG_ENABLE);
   cmd(INIT_ADDR);
   cmd(XFER_WRITE);
-  shift(false, FPGA_BITS, nullptr, (uint32_t)FPGA_BITS_LEN * 8);
+  if (!shiftFromFlash(im.part, 16, im.len)) { release(); return "flash read error"; }
   cmd(0x0A);
-  uint32_t cs = FPGA_BITS_CSUM;
+  uint32_t cs = im.csum;
   shift(false, (uint8_t *)&cs, nullptr, 32);
   cmd(0x08);
   cmd(CONFIG_DISABLE); cmd(NOOP);

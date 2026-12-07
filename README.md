@@ -215,11 +215,23 @@ docs/       bring-up log, images
 cd fpga/v2 && ./build.sh            # -> ledctl_v2.fs
 ```
 
-**Firmware** (Arduino core for ESP32 3.3.x, board "ESP32C3 Dev Module", USB CDC on boot, partition
-scheme "Huge APP"):
+**Firmware** (Arduino core for ESP32 3.3.x, board "ESP32C3 Dev Module", USB CDC on boot). The sketch's
+`partitions.csv` gives two firmware slots (1.5 MB each) and a separate 1 MB partition for the FPGA bitstream, so
+both can be updated over Bluetooth:
 ```sh
-python firmware/tools/fs2h.py fpga/v2/ledctl_v2.fs firmware/ledctl/fpga_bits.h   # embed the bitstream
-arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app firmware/ledctl
+arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --output-dir build firmware/ledctl
+python firmware/tools/fs2h.py fpga/v2/ledctl_v2.fs build/fpga.img                 # bitstream -> partition image
+```
+Over the air (Bluetooth, about 50 s for the FPGA, a bit over a minute for the firmware; the board checks a
+CRC before switching, so a broken transfer leaves the old one running):
+```sh
+python firmware/tools/ota.py fpga fpga/v2/ledctl_v2.fs
+python firmware/tools/ota.py app build/ledctl.ino.bin
+```
+By USB (first time, or to recover; leaves the saved settings at 0x9000 alone):
+```sh
+esptool --chip esp32c3 write_flash 0x0 build/ledctl.ino.bootloader.bin 0x8000 build/ledctl.ino.partitions.bin \
+  0xe000 boot_app0.bin 0x10000 build/ledctl.ino.bin 0x2F0000 build/fpga.img
 ```
 
 **Music brain** (Windows, Python 3.13):

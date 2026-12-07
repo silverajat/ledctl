@@ -20,6 +20,9 @@
 #include "page.h"
 #include "fpga_loader.h"
 #include "audio.h"
+#include <Update.h>
+#include "esp_partition.h"
+#include "esp_rom_crc.h"
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
@@ -30,6 +33,7 @@
 #define BLE_STATE "6e1d0003-8c2a-4f0e-9b1a-1edc7a5e0001"
 // BLE frames: [led_off_lo, led_off_hi, flags(bit0 = last chunk -> show), R,G,B, R,G,B, ...]
 #define BLE_FRAME "6e1d0004-8c2a-4f0e-9b1a-1edc7a5e0001"
+#define BLE_OTA   "6e1d0005-8c2a-4f0e-9b1a-1edc7a5e0001"   // firmware / FPGA updates (tools/ota.py)
 
 #define AP_SSID "ledctl"
 #define AP_PASS "ledctl1234"
@@ -443,6 +447,79 @@ class FrameCb : public BLECharacteristicCallbacks {
   }
 };
 
+// ---------- updates over Bluetooth ----------
+// Writes (with response, so they're paced): 01 target size32 = begin (target 0 firmware, 1 FPGA image),
+// 02 offset32 data... = data, 03 crc32 [csum32] = end. Each write is answered by a notification:
+// status byte (0 ok, 1 bad offset, 2 can't begin, 3 CRC mismatch, 4 write error, 5 done) + bytes so far.
+BLECharacteristic *bleOta = nullptr;
+struct {
+  bool active = false; uint8_t target = 0; uint32_t size = 0, got = 0, crc = 0, erased = 0;
+  const esp_partition_t *part = nullptr;
+} ota;
+volatile bool otaReboot = false;
+
+static uint32_t rd32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+void otaReply(uint8_t st) {
+  uint8_t r[5] = {st, (uint8_t)ota.got, (uint8_t)(ota.got >> 8), (uint8_t)(ota.got >> 16), (uint8_t)(ota.got >> 24)};
+  bleOta->setValue(r, 5);
+  bleOta->notify();
+}
+
+class OtaCb : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic *c) override {
+    size_t len = c->getLength();
+    const uint8_t *d = c->getData();
+    if (len < 1) return;
+    if (d[0] == 1 && len >= 6) {                              // begin
+      ota = {};
+      ota.target = d[1]; ota.size = rd32(d + 2);
+      bool ok;
+      if (ota.target == 0) ok = Update.begin(ota.size, U_FLASH);
+      else {
+        ota.part = fpga::partition();
+        ok = ota.part && ota.size + 16 <= ota.part->size &&
+             esp_partition_erase_range(ota.part, 0, 4096) == ESP_OK;   // header sector first
+        ota.erased = 4096;
+      }
+      ota.active = ok;
+      otaReply(ok ? 0 : 2);
+    } else if (d[0] == 2 && len >= 5 && ota.active) {         // data
+      uint32_t off = rd32(d + 1), n = len - 5;
+      if (off != ota.got) { otaReply(1); return; }
+      bool ok;
+      if (ota.target == 0) ok = Update.write((uint8_t *)d + 5, n) == n;
+      else {
+        uint32_t end = 16 + off + n;
+        ok = true;
+        while (ok && ota.erased < end) {                      // erase sector by sector, just ahead of the data
+          ok = esp_partition_erase_range(ota.part, ota.erased, 4096) == ESP_OK;
+          ota.erased += 4096;
+        }
+        ok = ok && esp_partition_write(ota.part, 16 + off, d + 5, n) == ESP_OK;
+      }
+      if (!ok) { ota.active = false; if (ota.target == 0) Update.abort(); otaReply(4); return; }
+      ota.crc = esp_rom_crc32_le(ota.crc, d + 5, n);
+      ota.got += n;
+      otaReply(0);
+    } else if (d[0] == 3 && len >= 5 && ota.active) {         // end
+      ota.active = false;
+      if (ota.got != ota.size || rd32(d + 1) != ota.crc) {
+        if (ota.target == 0) Update.abort();
+        otaReply(3); return;
+      }
+      if (ota.target == 0) {
+        if (!Update.end(true)) { otaReply(4); return; }
+        otaReply(5); otaReboot = true;                         // boot the new firmware
+      } else {
+        uint32_t h[4] = {0x4750464Cu, ota.size, len >= 9 ? rd32(d + 5) : 0, ota.crc};
+        if (esp_partition_write(ota.part, 0, h, 16) != ESP_OK) { otaReply(4); return; }
+        otaReply(5); fpgaReloadReq = true;                     // load the new FPGA design now
+      }
+    }
+  }
+};
+
 void setupBle() {
   BLEDevice::init("ledctl");
   BLEDevice::setMTU(517);
@@ -453,6 +530,8 @@ void setupBle() {
   cmd->setCallbacks(new CmdCb());
   BLECharacteristic *frm = svc->createCharacteristic(BLE_FRAME, BLECharacteristic::PROPERTY_WRITE_NR | BLECharacteristic::PROPERTY_WRITE);
   frm->setCallbacks(new FrameCb());
+  bleOta = svc->createCharacteristic(BLE_OTA, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_NOTIFY);
+  bleOta->setCallbacks(new OtaCb());
   bleState = svc->createCharacteristic(BLE_STATE, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
   bleState->setValue(stateJson());
   svc->start();
@@ -718,6 +797,7 @@ void loop() {
     } else if (line.length() < 64) line += (char)c;
   }
 
+  if (otaReboot) { delay(800); ESP.restart(); }
   if (fpgaReloadReq) {
     fpgaReloadReq = false;
     fpgaStatus = fpga::load();
