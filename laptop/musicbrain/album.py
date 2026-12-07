@@ -19,14 +19,14 @@ import numpy as np
 
 
 def cover_palette(img_bytes, max_cols=4):
-    """[(hue, sat), ...] from an image, or None if it has fewer than two real colours"""
+    """[(hue, sat), ...] from an image, or None if it has no real colour (black and white / grey)"""
     from PIL import Image
     im = Image.open(io.BytesIO(img_bytes)).convert("RGB").resize((48, 48))
     px = np.asarray(im, float).reshape(-1, 3) / 255.0
     mx, mn = px.max(axis=1), px.min(axis=1)
     sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-6), 0)
     keep = (sat > 0.25) & (mx > 0.18)                        # colourful and not near-black
-    if keep.sum() < 0.04 * len(px):
+    if keep.sum() < 0.02 * len(px):
         return None
     hsv = np.array([colorsys.rgb_to_hsv(*p) for p in px[keep]])
     w = hsv[:, 1] * hsv[:, 2]                                # vivid pixels count more
@@ -50,9 +50,12 @@ def cover_palette(img_bytes, max_cols=4):
         cols.append((round(float(h), 3), round(s, 2), float(hist[i])))
         for d in range(-3, 4):                               # nothing else within ~30 degrees of this hue
             hist[(i + d) % bins] = 0
-    if len(cols) < 2:
+    if not cols:
         return None
     hs = [(h, s) for h, s, _ in cols]
+    if len(cols) == 1:                                       # one colour (on black / white): shades of it
+        h, sat = hs[0]
+        return [(h, sat), (round((h + 0.06) % 1, 3), sat), (round((h - 0.06) % 1, 3), sat), (round((h + 0.12) % 1, 3), sat)]
     k = 0
     while len(hs) < 4:                                       # palettes have four colours: near neighbours of the
         h, sat = hs[k % len(cols)]                           # main ones fill the rest
