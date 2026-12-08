@@ -32,6 +32,10 @@ INTENSITY = {
     "subtle": dict(tau=0.9, room=3.0, accent=0.35, sat=1.25, motion=0.0),
     "normal": dict(tau=0.40, room=1.5, accent=0.65, sat=1.45, motion=0.3),
     "intense": dict(tau=0.15, room=0.6, accent=1.0, sat=1.65, motion=0.6),
+    # moments: for watching in the dark. The strip stays off and only comes alive for scenes that deserve it:
+    # explosions and hits, lightning / sudden flashes on screen, the score swelling, and striking colourful
+    # scenes (fire, neon, a sunset) that hold for a few seconds.
+    "moments": dict(tau=0.40, room=1.5, accent=1.0, sat=1.5, motion=0.3, moments=True),
 }
 
 
@@ -201,7 +205,7 @@ def hsv_step(cur, tgt, k):
 
 class Cinema:
     def __init__(self):
-        self.intensity = "normal"
+        self.intensity = "moments"
         self.layout = "room"           # or "screen" (strip around the screen)
         self.flip = False
         self.cur = None
@@ -225,6 +229,12 @@ class Cinema:
         self.dialogue = False
         self.music_on = False
         self.mu_since = None
+        # moments
+        self.gate = 0.0                # how much of the scene's colour is showing (0 = dark)
+        self.vivid_for = 0.0           # how long the picture has been strikingly colourful
+        self.lum_s = None              # screen brightness, smoothed (for sudden flashes)
+        self.last_flick = -9.0
+        self.why = ""
 
     def _screen_target(self, R, img):
         """strip around the screen: each part takes the colour of the screen edge next to it"""
@@ -289,6 +299,25 @@ class Cinema:
         elif self.music_on and self.mu_s < 0.3:
             self.music_on = False
 
+    def _gate(self, A, t, dt, vivid):
+        """moments: how much of the scene's colour to show. Dark, unless the score swells or the picture is
+        strikingly colourful for a while. Rises in ~2 s, fades in ~3 s."""
+        swell = 0.0
+        if self.mu_s > 0.45 and not self.dialogue:
+            swell = float(np.clip((A.energy - 0.5) / 0.35, 0, 1)) * 0.85
+        self.vivid_for = self.vivid_for + dt if vivid > 0.33 else 0.0
+        colour = 0.55 if self.vivid_for > 2.5 else 0.0
+        tgt = max(swell, colour)
+        if tgt > 0.05:
+            self.why = "the score swells" if swell >= colour else "a colourful scene"
+        elif self.flash < 0.05:
+            self.why = "fading out"
+        tau = 2.0 if tgt > self.gate else 3.0
+        self.gate += (tgt - self.gate) * (1 - math.exp(-dt / tau))
+        if tgt == 0.0 and self.gate < 0.02:
+            self.gate = 0.0                                        # fully off once it has faded
+        return self.gate
+
     def render(self, R, A, D, t, dt):
         P = INTENSITY.get(self.intensity, INTENSITY["normal"])
         scene = getattr(D, "scene", None) or {}
@@ -318,6 +347,9 @@ class Cinema:
             bright = 0.45 + 0.4 * A.energy
             src = "screen is protected (DRM): following the sound" if self.protected else "palette"
         tgt = np.clip(tgt, 0, 1)
+        # how colourful and bright the picture is (for "moments": striking scenes)
+        mx_ = tgt.max(axis=1)
+        vivid = float((((mx_ - tgt.min(axis=1)) / np.maximum(mx_, 1e-3)) * mx_).mean()) if src == "screen" else 0.0
         # grey / white parts of the picture (bright rooms, web pages, subtitles) never become white light:
         # they turn into a dim tint of the palette instead
         mx0 = tgt.max(axis=1, keepdims=True)
@@ -347,6 +379,9 @@ class Cinema:
             lvl *= 0.75                                            # quiet scene
         self.level += (lvl - self.level) * (1 - math.exp(-dt / 1.2))
         img = self.cur * self.level
+        moments = P.get("moments", False)
+        if moments:
+            img = img * self._gate(A, t, dt, vivid)
         # music in the film: waves on the beat (only with a clear, lasting beat, never over dialogue)
         beat_ok = self.music_on and not self.dialogue and A.locked and A.tconf > 0.3
         if beat_ok and A.beat_tick:
@@ -363,13 +398,26 @@ class Cinema:
                     keep.append((t0, amp))
                     boost = np.maximum(boost, np.exp(-0.5 * ((R.dc - age) / 0.12) ** 2) * amp * (1 - age))
             self.waves = keep
-            img = img * (1 + boost[:, None]) + self.cur * (boost * 0.25)[:, None]
+            img = img * (1 + boost[:, None]) + self.cur * (boost * 0.25 * (self.gate if moments else 1.0))[:, None]
         # impacts: an explosion / gunshot / slam = one accent in the scene's own colour
         fx = scene.get("fx", 0.0)
         hit = A.impact and A.impact_strength > 0.6 and (fx > 0.05 or A.impact_strength > 0.85) and not self.music_on
+        # moments: lightning / a sudden flash on screen = a quick flicker in the picture's colour
+        if moments and scr is not None and not self.protected:
+            lum = float(scr.mean())
+            self.lum_s = lum if self.lum_s is None else self.lum_s + (lum - self.lum_s) * (1 - math.exp(-dt / 0.5))
+            if lum - self.lum_s > 0.22 and lum > 0.3 and t - self.last_flick > 0.15:
+                self.last_flick = t
+                c = self.cur.mean(axis=0)
+                c = c / max(float(c.max()), 1e-3)
+                self.flash_col = de_white(c[None, :], 1.6)[0] if float(c.max() - c.min()) > 0.15 else \
+                    D.palette.at(0.5 + t * 0.004)
+                self.flash = max(self.flash, 0.8)
+                self.why = "flash on screen"
         if hit and t - self.last_hit > 0.6:
             self.last_hit = t
             self.flash = P["accent"] * min(1.0, 0.5 + 0.6 * A.impact_strength)
+            self.why = "impact"
             c = self.cur.mean(axis=0)
             c = c / max(float(c.max()), 1e-3)
             self.flash_col = de_white(c[None, :], 1.6)[0]
@@ -380,7 +428,11 @@ class Cinema:
             if age < 0.7:
                 ring = np.exp(-0.5 * ((R.dc - age / 0.7) / 0.06) ** 2) * (1 - age / 0.7) * self.flash
                 img = np.maximum(img, ring[:, None] * self.flash_col)
-            self.flash *= math.exp(-dt / 0.22)
+            self.flash *= math.exp(-dt / (0.45 if moments else 0.22))   # moments: the hit is the event, let it glow
+        if moments:
+            what = self.why if (self.gate > 0.05 or self.flash > 0.05) else "dark"
+            self.status = f"moments · {what}"
+            return np.clip(img, 0, 1)
         what = "dialogue" if self.dialogue else ("music on the beat" if beat_ok else ("score" if self.mu_s > 0.35 else ""))
         self.status = f"{src}{' (' + ('room' if room else 'around the screen') + ')' if src == 'screen' else ''}" \
                       f"{' · ' + what if what else ''}"

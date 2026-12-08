@@ -142,7 +142,8 @@ class Stars:
         C = D.cine
         base = 0.0
         last = C.last_screen
-        if last is not None and last[1] < 0.35 and not C.music_on:
+        quiet_dark = C.intensity == "moments"            # watching in the dark: the stars only join the hits
+        if last is not None and last[1] < 0.35 and not C.music_on and not quiet_dark:
             base = 0.12
             try:
                 import numpy as np

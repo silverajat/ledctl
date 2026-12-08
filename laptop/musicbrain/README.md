@@ -79,8 +79,9 @@ The director works like a club lighting operator (LJ):
   real beats, sections and the time to the next drop.
 - **cinema**: films, YouTube, games. The strip takes the scene's main colours (room layout) or the colour
   of each screen edge (strip around the screen); dialogue keeps it calm, a score swells it, music with a
-  beat sends soft waves, explosions and hits send one accent in the scene's colour. Subtle / normal /
-  intense. Stays on while a video site or player is in front, even when the film has music.
+  beat sends soft waves, explosions and hits send one accent in the scene's colour. Moments (the default,
+  for watching in the dark: off, except for explosions and hits, lightning, the score swelling and striking
+  colourful scenes) / subtle / normal / intense. Stays on while a video site or player is in front, even when the film has music.
 - **auto** (default): music while Spotify plays or the sound is music; cinema when it hears speech or film
   sounds for a few seconds.
 
