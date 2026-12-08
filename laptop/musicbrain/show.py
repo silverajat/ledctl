@@ -552,6 +552,8 @@ class Director:
             return None
         sc = dict(scores)
         top = sc.pop("_top", None)
+        if not sc:                              # just reset (silence / a new song): no scores yet
+            return None
         if top in sc:
             sc[top] *= 1.5                      # the single most likely genre counts extra
         if locked:
