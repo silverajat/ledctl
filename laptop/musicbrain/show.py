@@ -373,8 +373,8 @@ def look_swell(R, A, C, x):
 
 
 def look_sparkle(R, A, C, x):
-    """Every other LED lit (two colours), the lit and dark LEDs swapping on each step: a sparkle in time."""
-    bp = x["bp"] * x["rate"]
+    """Every other LED lit (two colours), the lit and dark LEDs swapping on every beat."""
+    bp = x["bp"]                     # always on the beat (not the style's slower step rate)
     k = math.floor(bp)
     e = ease(bp - k, 0.06)
     odd = (np.arange(R.n) % 2).astype(bool)
@@ -386,8 +386,8 @@ def look_sparkle(R, A, C, x):
 
 def look_glitter(R, A, C, x):
     """Glitter: on each step a fresh random scattering of single LEDs flicks on and fades before the next.
-    The bigger the section, the denser and brighter it is."""
-    bp = x["bp"] * x["rate"]
+    The bigger the section, the denser and brighter it is. Always on the beat."""
+    bp = x["bp"]
     k = math.floor(bp)
     f = bp - k
     tier = int(x.get("tier", 1))
@@ -940,8 +940,8 @@ class Director:
                         want = False
                     if want != self.ht and self.halftime_on:
                         k_new = 0.5 if want else 1.0
-                        cur = bp * self.ht_k + self.ht_off             # keep the position where it is
-                        self.ht_k, self.ht_off, self.ht = k_new, cur - bp * k_new, want
+                        cur = round(bp * self.ht_k + self.ht_off)      # keep the position where it is, and
+                        self.ht_k, self.ht_off, self.ht = k_new, cur - round(bp) * k_new, want   # steps on beats
                         self.events.append(("halftime", want))
             self.ht_beat, self.ht_hits = A.beat, 0
         return bp * self.ht_k + self.ht_off
