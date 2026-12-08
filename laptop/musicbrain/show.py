@@ -67,11 +67,11 @@ FEEL = {
 
 # which looks each style uses at each size of music (tier 0 = quiet .. 3 = drop / peak)
 POOLS = {
-    "smooth": {0: ["wash", "bassfloor"], 1: ["bassfloor", "sweep", "stripes"], 2: ["sweep", "swell", "bounce"],
+    "smooth": {0: ["wash", "bassfloor"], 1: ["bassfloor", "sweep", "stripes", "glitter"], 2: ["sweep", "swell", "bounce", "glitter"],
                3: ["swell", "sweep", "scanner"]},
-    "punchy": {0: ["wash", "bassfloor"], 1: ["bassfloor", "bounce", "stripes"], 2: ["punch", "split", "bounce", "stripes"],
+    "punchy": {0: ["wash", "bassfloor"], 1: ["bassfloor", "bounce", "stripes", "sparkle"], 2: ["punch", "split", "bounce", "stripes", "sparkle"],
                3: ["punch", "scanner", "peak"]},
-    "club":   {0: ["wash", "bassfloor"], 1: ["stripes", "bounce", "bassfloor"], 2: ["sweep", "chase", "stripes", "scanner"],
+    "club":   {0: ["wash", "bassfloor"], 1: ["stripes", "bounce", "bassfloor", "sparkle"], 2: ["sweep", "chase", "stripes", "scanner", "sparkle", "glitter"],
                3: ["peak", "scanner", "sweep"]},
 }
 # steps per beat for stepping looks
@@ -371,9 +371,35 @@ def look_swell(R, A, C, x):
     return cur * (1 - m) + nxt * m
 
 
+def look_sparkle(R, A, C, x):
+    """Every other LED lit (two colours), the lit and dark LEDs swapping on each step: a sparkle in time."""
+    bp = x["bp"] * x["rate"]
+    k = math.floor(bp)
+    e = ease(bp - k, 0.06)
+    odd = (np.arange(R.n) % 2).astype(bool)
+    now = odd if k % 2 else ~odd
+    col = np.where(odd[:, None], C.move[None, :], C.accent[None, :])
+    lit = now * e + (~now) * (1 - e)
+    return col * (lit * 0.9)[:, None]
+
+
+def look_glitter(R, A, C, x):
+    """Glitter: on each step a fresh random scattering of single LEDs flicks on and fades before the next."""
+    bp = x["bp"] * x["rate"]
+    k = math.floor(bp)
+    f = bp - k
+    rng = np.random.default_rng(1000 + k)
+    pick = rng.random(R.n) < 0.22
+    cols = np.array([C.c(i) for i in range(4)])[rng.integers(0, 4, R.n)]
+    glow = math.exp(-f * 3.0)
+    base = C.base * 0.12
+    return np.maximum(base[None, :] * np.ones((R.n, 1)), cols * (pick * glow)[:, None])
+
+
 LOOKS = {
     "idle": look_idle, "wash": look_wash, "bassfloor": look_bassfloor, "bounce": look_bounce,
     "scanner": look_scanner, "sweep": look_sweep, "stripes": look_stripes, "chase": look_chase,
+    "sparkle": look_sparkle, "glitter": look_glitter,
     "split": look_split, "build": look_build, "peak": look_peak, "punch": look_punch, "swell": look_swell,
 }
 STEPPED = {"bounce", "scanner", "stripes", "chase", "peak", "punch"}
@@ -409,6 +435,8 @@ class Director:
         self.events = []
         self.lookahead = 0.04         # s: compensate capture + display latency on beat-locked moves
         self.particles_on = True      # sparks on strong kicks in big parts
+        self.halftime_on = True       # slow motion when the drums go half-time
+        self.stops_on = True          # dark when the music cuts out mid-song
         self.stereo_on = True         # the strip leans towards the side the sound is on
         self.stereo_flip = False      # the strip's first LED is on the right
         self.album = None             # colours from the album art: list of (hue, sat), or None
@@ -827,6 +855,7 @@ class Director:
         rate = RATE[style][self.tier]
         if A.bpm > 140 and rate > 1:
             rate = 1.0
+        bp = self._halftime(A, bp)
         for c in (self.ctx, self.prev_ctx):
             c.update(t=t, bp=bp, bar=A.bar, var=self.variant, rate=rate, tier=self.tier, style=style,
                      dir=self.dir, origin=ORIGINS[self.variant % 2],
@@ -870,8 +899,69 @@ class Director:
         # temporal smoothing: instant attack, short release (kills flicker, keeps the snaps crisp)
         rel = math.exp(-dt / F["release"])
         self.out = np.where(img > self.out, img, self.out * rel + img * (1 - rel))
+        if self._stop(A):
+            self.out[:] = 0.0                                       # a hard cut, no fade
         self.stars.update(self, A, A.t, dt)
         return self._finish(self.out.copy())
+
+    # ---- half-time: when the drums go half-time (about half as many kick / snare hits over the last 8 beats
+    # as usual, with the tempo and the energy still up), the movement goes to slow motion; back to full speed
+    # when the drums fill back in. Counted per beat (bar lines can wobble), decided every 4 beats, twice in a
+    # row; the switch keeps the movement where it is (no jump).
+    def _halftime(self, A, bp):
+        if not hasattr(self, "ht"):
+            self.ht, self.ht_votes, self.ht_beat, self.ht_hits = False, [], None, 0
+            self.ht_hist, self.ht_k, self.ht_off = [], 1.0, 0.0       # ht_hist: drum hits per beat
+        if (A.hit_kick or A.hit_snare) and min(A.phase, 1 - A.phase) < 0.3:   # drum hits near the beat grid
+            self.ht_hits += 1
+        if A.beat != self.ht_beat:
+            if self.ht_beat is not None:
+                self.ht_hist.append(min(self.ht_hits, 2))
+                hb = self.ht_hist
+                if len(hb) >= 32 and len(hb) % 4 == 0 and A.beat >= getattr(self, "ht_quiet_until", -1):
+                    recent = sum(hb[-8:])
+                    sums = [sum(hb[i:i + 8]) for i in range(max(0, len(hb) - 64), len(hb) - 16, 4)]
+                    ref = float(np.median(sums)) if sums else 0.0       # usual 8-beat count, from before that
+                    vote = None
+                    if ref >= 6:
+                        if recent <= 0.6 * ref and A.energy > 0.4:
+                            vote = "half"
+                        elif recent >= 0.8 * ref:
+                            vote = "full"
+                    if vote:
+                        self.ht_votes = (self.ht_votes + [vote])[-2:]
+                    want = self.ht
+                    if self.ht_votes == ["half", "half"]:
+                        want = True
+                    elif self.ht_votes == ["full", "full"] or self.look in ("build", "idle"):
+                        want = False
+                    if want != self.ht and self.halftime_on:
+                        k_new = 0.5 if want else 1.0
+                        cur = bp * self.ht_k + self.ht_off             # keep the position where it is
+                        self.ht_k, self.ht_off, self.ht = k_new, cur - bp * k_new, want
+                        self.events.append(("halftime", want))
+            self.ht_beat, self.ht_hits = A.beat, 0
+        return bp * self.ht_k + self.ht_off
+
+    # ---- stop moments: the music cuts out mid-song (a drop-out, a tape stop) -> everything goes dark at once,
+    # stars too, and comes back the moment the music does.
+    def _stop(self, A):
+        if not hasattr(self, "stop"):
+            self.stop, self.stop_ms = False, 0.0
+        loud_part = self.tier >= 1 and self.look not in ("idle",) and A.silent_for < 3.0
+        gone = A.silence or (A.db < A.lv_mid - 18 and A.db < A.lv_ref - 20)
+        if self.stop:
+            if not gone or A.silent_for > 3.0:                      # back (or the song really ended)
+                self.stop = False
+        elif loud_part and gone and self.stops_on:
+            self.stop_ms += A.dt * 1000
+            if self.stop_ms > 60:                                   # 60 ms of nothing: a real stop
+                self.stop = True
+                self.ht_quiet_until = A.beat + 12                   # the gap isn't half-time drums
+                self.events.append(("stop", True))
+        if not gone:
+            self.stop_ms = 0.0
+        return self.stop
 
     # ---- particles: a strong kick in a big part throws two sparks out from a point on the strip; they slow
     # down and fade, leaving a short trail. At most one burst a bar (every two beats in a drop).
@@ -938,4 +1028,5 @@ class Director:
                 "style": self.feel["style"], "mode": self.mode, "cine": self.cine.status,
                 "intensity": self.cine.intensity, "bright": round(self.brightness, 2), "layout": self.cine.layout,
                 "blackout": round(self.blackout, 2), "stars": [round(v, 2) for v in self.stars.out],
+                "halftime": bool(getattr(self, "ht", False)), "stop": bool(getattr(self, "stop", False)),
                 "pal_cols": [list((c * 255).astype(int)) for c in self.palette.cols]}

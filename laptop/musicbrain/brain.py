@@ -49,7 +49,8 @@ LOOK_ALTS = {"wash": ["bassfloor", "sweep"], "bassfloor": ["wash", "stripes", "b
              "sweep": ["scanner", "swell", "stripes"], "chase": ["scanner", "stripes", "sweep"],
              "scanner": ["sweep", "chase", "peak"], "split": ["punch", "bounce"],
              "peak": ["scanner", "punch", "sweep"], "punch": ["peak", "split", "bounce"],
-             "swell": ["sweep", "wash", "peak"]}
+             "swell": ["sweep", "wash", "peak"], "sparkle": ["stripes", "glitter", "bounce"],
+             "glitter": ["sparkle", "wash", "sweep"]}
 KNOB_TRIES = {"exposure": (1.4, 0.7), "vocal": (1.8, 0.5), "release": (3.0, 0.4)}
 KNOB_NAMES = {"exposure": "brightness", "white": "how much white", "vocal": "voice light", "pulse": "kick pulses",
               "release": "smoothness"}
@@ -540,6 +541,10 @@ def make_handler(eng):
                     D.set_album(eng.album.hs if eng.album_on else None)
                 if "particles" in body:
                     D.particles_on = bool(body["particles"])
+                if "halftime" in body:
+                    D.halftime_on = bool(body["halftime"])
+                if "stops" in body:
+                    D.stops_on = bool(body["stops"])
                 if "stereo" in body:
                     D.stereo_on = bool(body["stereo"])
                 if "stereo_flip" in body:
@@ -605,7 +610,8 @@ def make_handler(eng):
                            "album": {"on": eng.album_on, "status": eng.album.status, "title": eng.album.title,
                                      "cols": [list((np.array(__import__("colorsys").hsv_to_rgb(h, s, 1.0)) * 255).astype(int))
                                               for h, s in (eng.album.hs or [])]},
-                           "fx": {"particles": eng.D.particles_on, "stereo": eng.D.stereo_on, "flip": eng.D.stereo_flip}}
+                           "fx": {"particles": eng.D.particles_on, "stereo": eng.D.stereo_on, "flip": eng.D.stereo_flip,
+                                  "halftime": eng.D.halftime_on, "stops": eng.D.stops_on}}
                     self.wfile.write(("data: " + jdump(msg) + "\n\n").encode())
                     self.wfile.flush()
                     time.sleep(1 / 60)

@@ -96,7 +96,8 @@ button:hover{border-color:#3a4150}
       <option value="auto">auto (director)</option>
       <option>wash</option><option>bassfloor</option><option>bounce</option><option>stripes</option>
       <option>sweep</option><option>chase</option><option>scanner</option><option>split</option>
-      <option>punch</option><option>swell</option><option>peak</option><option>build</option></select></label>
+      <option>punch</option><option>swell</option><option>peak</option><option>build</option>
+      <option>sparkle</option><option>glitter</option></select></label>
     <label>mode <select id="modesel"><option value="auto">auto</option><option value="music">music</option><option value="cinema">cinema (films, videos, games)</option></select></label>
     <label>cinema <select id="inten"><option value="subtle">subtle (films)</option><option value="normal" selected>normal</option><option value="intense">intense (games)</option></select></label>
     <label><input type="checkbox" id="screen" checked> screen colours</label>
@@ -106,6 +107,8 @@ button:hover{border-color:#3a4150}
     <label title="the FPGA corrects brightness and dithers over time: smooth fades in the dark"><input type="checkbox" id="dither" checked> smooth fades</label>
     <label title="each song's colours come from its album art"><input type="checkbox" id="album" checked> album colours</label>
     <label title="strong kicks in big parts throw sparks along the strip"><input type="checkbox" id="particles" checked> sparks</label>
+    <label title="slow motion when the drums go half-time"><input type="checkbox" id="halftime" checked> half-time</label>
+    <label title="everything dark when the music cuts out mid-song"><input type="checkbox" id="stops" checked> stops</label>
     <label title="the strip leans towards the side the sound is on"><input type="checkbox" id="stereo" checked> stereo</label>
     <label title="tick if the strip's first LED is on your right"><input type="checkbox" id="sflip"> strip starts on the right</label>
     <label title="what turns frames into the strip signal">light engine
@@ -210,7 +213,8 @@ function ui(m){
     $("albumcols").title = "album colours: " + m.album.status;
     $("album").checked = m.album.on;
   }
-  if (m.fx) { $("particles").checked = m.fx.particles; $("stereo").checked = m.fx.stereo; $("sflip").checked = m.fx.flip; }
+  if (m.fx) { $("particles").checked = m.fx.particles; $("stereo").checked = m.fx.stereo; $("sflip").checked = m.fx.flip;
+              $("halftime").checked = m.fx.halftime; $("stops").checked = m.fx.stops; }
   $("src").textContent = `${m.src} · ${m.sr} Hz`;
   const bd = m.board && m.board.dev;
   $("board").textContent = m.board ? `strip: ${m.board.status}${m.board.fps ? " · sending " + m.board.fps + " fps" : ""}` +
@@ -273,6 +277,8 @@ $("starstest").onclick = () => api({stars_test: 1});
 $("dither").onchange = e => api({dither: e.target.checked});
 $("album").onchange = e => api({album: e.target.checked});
 $("particles").onchange = e => api({particles: e.target.checked});
+$("halftime").onchange = e => api({halftime: e.target.checked});
+$("stops").onchange = e => api({stops: e.target.checked});
 $("stereo").onchange = e => api({stereo: e.target.checked});
 $("sflip").onchange = e => api({stereo_flip: e.target.checked});
 $("engine").onchange = e => api({engine: +e.target.value});

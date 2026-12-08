@@ -52,6 +52,11 @@ The director works like a club lighting operator (LJ):
   the genre's palettes)
 - sparks: a strong kick in a big part throws two sparks along the strip that slow down and fade with a short trail
   (at most one burst a bar, every two beats in a drop)
+- looks also include sparkle (every other LED lit, swapping on the beat) and glitter (a fresh scatter of single
+  LEDs each beat)
+- half-time: when the drums thin out to half-time (about half the kick / snare hits over 8 beats, tempo and energy
+  still up), the movement goes to slow motion until they fill back in
+- stop moments: when the music cuts out mid-song, the strip and the stars go dark at once and come back with it
 - stereo: the strip leans gently (up to +-30 % at the ends) towards the side the sound is on
 - song structure: a section that comes back gets the look and colours it had last time (chorus 2 looks like
   chorus 1, drop 2 like drop 1), like an operator's cue list

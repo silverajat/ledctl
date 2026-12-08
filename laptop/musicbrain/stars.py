@@ -197,7 +197,7 @@ class Stars:
             g1 = 0.0
         if g2 < 0.03:
             g2 = 0.0
-        if not self.enabled:
+        if not self.enabled or getattr(D, "stop", False):          # a stop moment: dark everywhere
             g1 = g2 = 0.0
         k = self.cap * D.brightness
         self.out = (min(1.0, g1) * k, min(1.0, g2) * k)
