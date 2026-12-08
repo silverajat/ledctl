@@ -92,8 +92,12 @@ The director works like a club lighting operator (LJ):
   - house lights (moments): the room dims like a cinema when a film starts; the credits bring the stars up,
     then a soft warm glow, and a post-credits scene takes it back down
   Dialogue and camera cuts never set any of it off.
-- **auto** (default): music while Spotify plays or the sound is music; cinema when it hears speech or film
+- **auto**: music while Spotify plays or the sound is music; cinema when it hears speech or film
   sounds for a few seconds.
+
+Pick the mode yourself with the big **Music / Movie** switch at the top of the bench (keys M / F, A for
+auto), or double-click `MUSIC_MODE.bat` / `MOVIE_MODE.bat`. It stays on that mode (a song in a film no
+longer flips it to music) and remembers the choice after a restart.
 
 ## Teaching it
 - **Light bench:** "looks right / looks wrong" (keys G / B) saves the last 10 s of what the brain was

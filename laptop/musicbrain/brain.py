@@ -267,6 +267,8 @@ class Engine:
         self.recorder = None if isinstance(src, audio_in.WavSource) else Recorder(src.sr)
         self.plan = SongMap(plan_dir or RECS, src.sr, HOP)       # known songs: the pre-planned show
         self.modes = ModeSwitch()
+        if self.prefs.d.get("mode") in ("auto", "music", "cinema"):
+            self.modes.setting = self.prefs.d["mode"]           # music / movie: what you picked last time
         self.screen = None                                       # started the first time cinema mode runs
         self.screen_on = True
         self.V = None
@@ -560,6 +562,8 @@ def make_handler(eng):
                 if body.get("mode") in ("auto", "music", "cinema"):
                     eng.modes.setting = body["mode"]
                     eng.modes.update(eng.A.t, eng.song, D.scene, False, eng.video)
+                    eng.prefs.d["mode"] = body["mode"]                     # remembered after a restart
+                    eng.prefs.save()
                 if body.get("intensity") in INTENSITY:
                     D.cine.intensity = body["intensity"]
                 if "screen" in body:

@@ -54,6 +54,11 @@ button:hover{border-color:#3a4150}
 #log{font:12px var(--mono);color:var(--muted);max-height:120px;overflow:auto;white-space:pre-wrap}
 .status-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bad);margin-right:6px}
 .status-dot.ok{background:var(--accent)}
+.modes{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.modes button{font:600 17px var(--sans);padding:12px 26px;border-radius:12px;background:var(--panel);color:var(--muted);min-width:150px}
+.modes button.on{background:#16302a;border-color:var(--accent);color:var(--fg);box-shadow:0 0 0 1px var(--accent) inset}
+.modes button.auto{min-width:0;font-size:14px;padding:12px 16px}
+.modes .hint{margin-left:6px}
 </style>
 </head>
 <body>
@@ -65,6 +70,13 @@ button:hover{border-color:#3a4150}
     <span class="muted" id="src"></span>
     <span class="muted" id="board"></span>
   </header>
+
+  <div class="modes" id="modes">
+    <button data-m="music" title="Songs: beat-synced show (key M)">🎵 Music</button>
+    <button data-m="cinema" title="Films and shows: dark, lights up for the big moments (key F)">🎬 Movie</button>
+    <button data-m="auto" class="auto" title="Guess from the sound (key A)">auto</button>
+    <span class="muted hint" id="modehint"></span>
+  </div>
 
   <div class="stage" id="stage1"><span class="tag" id="tag1"></span><canvas id="strip"></canvas></div>
   <div class="stage" id="stage2" hidden><span class="tag">2</span><canvas id="strip2"></canvas></div>
@@ -230,7 +242,11 @@ function ui(m){
   $("key").textContent = a.key; $("sec").textContent = `voice ${a.vox} · pan ${a.pan < 0.4 ? "L" : a.pan > 0.6 ? "R" : "C"} · singing ${m.g && m.g.sing != null ? m.g.sing : "?"}`;
   $("int").textContent = a.int.toFixed(2); $("intb").style.width = (a.int*100)+"%";
   $("build").textContent = a.build.toFixed(2); $("buildb").style.width = (a.build*100)+"%";
-  if (m.mode){ $("mode").textContent = m.mode.active + (m.mode.set === "auto" ? " (auto)" : "");
+  if (m.mode){
+    document.querySelectorAll("#modes button").forEach(b => b.classList.toggle("on", b.dataset.m === m.mode.set));
+    $("modehint").textContent = m.mode.set === "auto" ? `guessing: ${m.mode.active === "cinema" ? "movie" : "music"} right now` : "stays until you switch";
+    if (document.activeElement !== $("modesel")) $("modesel").value = m.mode.set;
+    $("mode").textContent = m.mode.active + (m.mode.set === "auto" ? " (auto)" : "");
     $("modewhy").textContent = m.mode.active === "cinema" ? `${dd.cine || ""}${m.mode.screen_err ? " · " + m.mode.screen_err : ""} · ${dd.intensity}` : (m.mode.why || ""); }
   if (m.plan){ const p = m.plan; $("plan").textContent = p.at != null ? `synced ${Math.floor(p.at/60)}:${String(Math.floor(p.at%60)).padStart(2,"0")}` : (p.status.startsWith("known") ? "matching…" : "live show");
     $("plan2").textContent = p.next_drop != null ? `next drop in ${p.next_drop.toFixed(0)} s` : (m.known != null ? `${m.known} songs recorded` : p.status); }
@@ -268,6 +284,12 @@ $("bright").oninput = e => api({brightness: +e.target.value});
 $("la").oninput = e => { $("lav").textContent = `${e.target.value>=0?"+":""}${Math.round(e.target.value*1000)} ms`; api({lookahead: +e.target.value}); };
 $("newpal").onclick = () => api({newpal: 1});
 $("modesel").onchange = e => api({mode: e.target.value});
+document.querySelectorAll("#modes button").forEach(b => b.onclick = () => api({mode: b.dataset.m}));
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input,select,textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const m = {m: "music", f: "cinema", a: "auto"}[e.key.toLowerCase()];
+  if (m) api({mode: m});
+});
 $("inten").onchange = e => api({intensity: e.target.value});
 $("screen").onchange = e => api({screen: e.target.checked});
 $("flip").onchange = e => api({flip: e.target.checked});
