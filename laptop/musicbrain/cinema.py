@@ -27,6 +27,8 @@ import time
 
 import numpy as np
 
+from cinefx import CineFX
+
 INTENSITY = {
     # tau: how fast colours follow the picture (screen layout); room: the same for the room layout
     "subtle": dict(tau=0.9, room=3.0, accent=0.35, sat=1.25, motion=0.0),
@@ -237,6 +239,7 @@ class Cinema:
         self.cut_until = -9.0
         self.prev_g = None             # last screen frame, grey and small (to tell lightning from a camera cut)
         self.why = ""
+        self.fx = CineFX()             # directional light, embers, environments, house lights (cinefx.py)
 
     def _screen_target(self, R, img):
         """strip around the screen: each part takes the colour of the screen edge next to it"""
@@ -335,6 +338,8 @@ class Cinema:
             if self.black_for > 1.5:
                 self.protected = True
         room = self.layout != "screen"
+        flip = self.flip != bool(getattr(D, "stereo_flip", False))   # the strip starts on the right
+        self.fx.analyse(scr if not self.protected else None, self, scene, A, t)
         if scr is not None and not self.protected:
             tgt, bright = self._room_target(R, scr, D, t, dt, P) if room else self._screen_target(R, scr)
             self.last_screen = (tgt, bright)
@@ -431,29 +436,34 @@ class Cinema:
             if (jump and same and t > self.cut_until and self.calm < 0.5 and talk < 0.5
                     and t - self.last_flick > 0.4):
                 self.last_flick = t
-                c = self.cur.mean(axis=0)
+                c = self.cur.mean(axis=0) if self.fx.diff_col is None else self.fx.diff_col
                 c = c / max(float(c.max()), 1e-3)
                 self.flash_col = de_white(c[None, :], 1.6)[0] if float(c.max() - c.min()) > 0.15 else \
                     D.palette.at(0.5 + t * 0.004)
                 self.flash = max(self.flash, 0.8)
                 self.why = "flash on screen"
+                self.fx.flash_event(t, A, flip, "screen", self.flash_col)
         if hit and t - self.last_hit > (2.0 if moments else 0.8):
             self.last_hit = t
             self.flash = P["accent"] * min(1.0, 0.5 + 0.6 * A.impact_strength)
             self.why = "impact"
             c = self.cur.mean(axis=0)
+            if self.fx.diff_col is not None and float(self.fx.diff_col.max() - self.fx.diff_col.min()) > 0.15:
+                c = self.fx.diff_col                               # the colour of what just lit up on screen
             c = c / max(float(c.max()), 1e-3)
             self.flash_col = de_white(c[None, :], 1.6)[0]
             self.ripple_t = t
+            self.fx.flash_event(t, A, flip, "impact", self.flash_col)
         if self.flash > 0.01 and self.flash_col is not None:
-            img = img + (self.flash_col - img) * self.flash
-            age = t - self.ripple_t
-            if age < 0.7:
-                ring = np.exp(-0.5 * ((R.dc - age / 0.7) / 0.06) ** 2) * (1 - age / 0.7) * self.flash
-                img = np.maximum(img, ring[:, None] * self.flash_col)
+            # blooms out from the side of the room where it happened, with a bright edge running outward
+            wgt = self.fx.flash_weight(R, t) * self.flash
+            img = img + (self.flash_col - img) * wgt[:, None]
+            img = np.maximum(img, self.fx.ring(R, t, self.flash)[:, None] * self.flash_col)
             self.flash *= math.exp(-dt / (0.45 if moments else 0.22))   # moments: the hit is the event, let it glow
+        img = np.maximum(img, self.fx.render(R, self, D, t, dt, moments, flip))
         if moments:
-            what = self.why if (self.gate > 0.05 or self.flash > 0.05) else "dark"
+            what = self.why if (self.gate > 0.05 or self.flash > 0.05) else ""
+            what = " · ".join(w for w in (what, self.fx.status) if w) or "dark"
             self.status = f"moments · {what}"
             return np.clip(img, 0, 1)
         what = "dialogue" if self.dialogue else ("music on the beat" if beat_ok else ("score" if self.mu_s > 0.35 else ""))

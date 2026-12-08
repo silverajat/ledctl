@@ -165,7 +165,9 @@ class Stars:
         while self.flick and t >= self.flick[0]:
             self.flick.pop(0)
             self.drop = max(self.drop, self.rnd.uniform(0.6, 1.0))
-        return base, base
+        fx = getattr(C, "fx", None)
+        s1, s2 = fx.stars(t) if fx is not None else (0.0, 0.0)   # credits / night sky: the stars come up
+        return max(base, s1), max(base, s2)
 
     def update(self, D, A, t, dt):
         per = max(0.3, getattr(A, "period", 0.5))

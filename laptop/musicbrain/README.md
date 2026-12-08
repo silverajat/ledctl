@@ -82,6 +82,16 @@ The director works like a club lighting operator (LJ):
   beat sends soft waves, explosions and hits send one accent in the scene's colour. Moments (the default,
   for watching in the dark: off, except for explosions and hits, lightning, the score swelling and striking
   colourful scenes) / subtle / normal / intense. Stays on while a video site or player is in front, even when the film has music.
+  The room acts out the film like a 4D cinema (`cinefx.py`):
+  - directional light: a flash blooms from the side of the room where it happened on screen (or where the
+    bang was in the stereo sound); a bright light moving across the picture (headlights, a ship) is followed
+    by a soft light travelling along the strip
+  - afterglow: an explosion leaves orange embers that flicker and cool to deep red over a few seconds
+  - environments (moments): firelight, police lights (red and blue in time with the screen), underwater
+    ripples, a storm glow between lightning strikes, and the stars for night skies
+  - house lights (moments): the room dims like a cinema when a film starts; the credits bring the stars up,
+    then a soft warm glow, and a post-credits scene takes it back down
+  Dialogue and camera cuts never set any of it off.
 - **auto** (default): music while Spotify plays or the sound is music; cinema when it hears speech or film
   sounds for a few seconds.
 
