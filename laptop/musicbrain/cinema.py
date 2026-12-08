@@ -234,6 +234,8 @@ class Cinema:
         self.vivid_for = 0.0           # how long the picture has been strikingly colourful
         self.lum_s = None              # screen brightness, smoothed (for sudden flashes)
         self.last_flick = -9.0
+        self.cut_until = -9.0
+        self.prev_g = None             # last screen frame, grey and small (to tell lightning from a camera cut)
         self.why = ""
 
     def _screen_target(self, R, img):
@@ -305,7 +307,7 @@ class Cinema:
         swell = 0.0
         if self.mu_s > 0.45 and not self.dialogue:
             swell = float(np.clip((A.energy - 0.5) / 0.35, 0, 1)) * 0.85
-        self.vivid_for = self.vivid_for + dt if vivid > 0.33 else 0.0
+        self.vivid_for = self.vivid_for + dt if (vivid > 0.33 and not self.dialogue) else 0.0
         colour = 0.55 if self.vivid_for > 2.5 else 0.0
         tgt = max(swell, colour)
         if tgt > 0.05:
@@ -401,12 +403,33 @@ class Cinema:
             img = img * (1 + boost[:, None]) + self.cur * (boost * 0.25 * (self.gate if moments else 1.0))[:, None]
         # impacts: an explosion / gunshot / slam = one accent in the scene's own colour
         fx = scene.get("fx", 0.0)
-        hit = A.impact and A.impact_strength > 0.6 and (fx > 0.05 or A.impact_strength > 0.85) and not self.music_on
+        talk = scene.get("speech", 0.0)
+        # a real hit = a loud broadband bang that the sound net also hears as an explosion / gunshot / smash,
+        # and not someone talking (loud voices and plosives also make sharp onsets)
+        hit = (A.impact and A.impact_strength > 0.7 and not self.music_on
+               and fx > 0.25 and talk < 0.5 and self.calm < 0.5)
+        if A.impact and A.impact_strength > 0.95 and fx > 0.5 and not self.music_on:
+            hit = True                                             # a huge bang counts even mid-conversation
         # moments: lightning / a sudden flash on screen = a quick flicker in the picture's colour
         if moments and scr is not None and not self.protected:
             lum = float(scr.mean())
             self.lum_s = lum if self.lum_s is None else self.lum_s + (lum - self.lum_s) * (1 - math.exp(-dt / 0.5))
-            if lum - self.lum_s > 0.22 and lum > 0.3 and t - self.last_flick > 0.15:
+            # lightning = the SAME picture suddenly much brighter. A camera cut (dark shot to bright shot, very
+            # common in a conversation) is a different picture, so it never counts
+            g = scr[::6, ::6].mean(axis=2)
+            same = False
+            if self.prev_g is not None and self.prev_g.shape == g.shape:
+                a, b = g - g.mean(), self.prev_g - self.prev_g.mean()
+                den = float(np.sqrt((a * a).sum() * (b * b).sum()))
+                same = den > 1e-6 and float((a * b).sum()) / den > 0.75
+                self.prev_g += (g - self.prev_g) * (1 - math.exp(-dt / 0.5))   # the picture before the jump
+            else:
+                self.prev_g = g.copy()
+            jump = lum - self.lum_s > 0.28 and lum > 0.35
+            if jump and not same:
+                self.cut_until = t + 1.5                   # a cut to a brighter shot: ignore it while it settles
+            if (jump and same and t > self.cut_until and self.calm < 0.5 and talk < 0.5
+                    and t - self.last_flick > 0.4):
                 self.last_flick = t
                 c = self.cur.mean(axis=0)
                 c = c / max(float(c.max()), 1e-3)
@@ -414,7 +437,7 @@ class Cinema:
                     D.palette.at(0.5 + t * 0.004)
                 self.flash = max(self.flash, 0.8)
                 self.why = "flash on screen"
-        if hit and t - self.last_hit > 0.6:
+        if hit and t - self.last_hit > (2.0 if moments else 0.8):
             self.last_hit = t
             self.flash = P["accent"] * min(1.0, 0.5 + 0.6 * A.impact_strength)
             self.why = "impact"
