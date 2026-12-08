@@ -70,9 +70,9 @@ POOLS = {
     # no chunky colour blocks (stripes / split) in the automatic mix: they're still on the bench's look menu
     "smooth": {0: ["wash", "bassfloor"], 1: ["bassfloor", "sweep", "glitter"], 2: ["sweep", "glitter", "swell", "bounce"],
                3: ["swell", "glitter", "sweep", "scanner"]},
-    "punchy": {0: ["wash", "bassfloor"], 1: ["bassfloor", "bounce", "glitter", "sparkle"], 2: ["punch", "glitter", "bounce", "chase"],
+    "punchy": {0: ["wash", "bassfloor"], 1: ["bassfloor", "bounce", "glitter", "sparkle"], 2: ["punch", "glitter", "bounce", "chase", "sparkle"],
                3: ["punch", "scanner", "glitter", "peak"]},
-    "club":   {0: ["wash", "bassfloor"], 1: ["bounce", "glitter", "bassfloor", "sparkle"], 2: ["sweep", "chase", "glitter", "scanner"],
+    "club":   {0: ["wash", "bassfloor"], 1: ["bounce", "glitter", "bassfloor", "sparkle"], 2: ["sweep", "chase", "glitter", "scanner", "sparkle"],
                3: ["peak", "scanner", "glitter", "sweep"]},
 }
 # steps per beat for stepping looks
