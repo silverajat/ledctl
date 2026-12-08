@@ -67,12 +67,13 @@ FEEL = {
 
 # which looks each style uses at each size of music (tier 0 = quiet .. 3 = drop / peak)
 POOLS = {
-    "smooth": {0: ["wash", "bassfloor"], 1: ["bassfloor", "sweep", "stripes", "glitter"], 2: ["sweep", "swell", "bounce", "glitter"],
-               3: ["swell", "sweep", "scanner"]},
-    "punchy": {0: ["wash", "bassfloor"], 1: ["bassfloor", "bounce", "stripes", "sparkle"], 2: ["punch", "split", "bounce", "stripes", "sparkle"],
-               3: ["punch", "scanner", "peak"]},
-    "club":   {0: ["wash", "bassfloor"], 1: ["stripes", "bounce", "bassfloor", "sparkle"], 2: ["sweep", "chase", "stripes", "scanner", "sparkle", "glitter"],
-               3: ["peak", "scanner", "sweep"]},
+    # no chunky colour blocks (stripes / split) in the automatic mix: they're still on the bench's look menu
+    "smooth": {0: ["wash", "bassfloor"], 1: ["bassfloor", "sweep", "glitter"], 2: ["sweep", "glitter", "swell", "bounce"],
+               3: ["swell", "glitter", "sweep", "scanner"]},
+    "punchy": {0: ["wash", "bassfloor"], 1: ["bassfloor", "bounce", "glitter", "sparkle"], 2: ["punch", "glitter", "bounce", "chase"],
+               3: ["punch", "scanner", "glitter", "peak"]},
+    "club":   {0: ["wash", "bassfloor"], 1: ["bounce", "glitter", "bassfloor", "sparkle"], 2: ["sweep", "chase", "glitter", "scanner"],
+               3: ["peak", "scanner", "glitter", "sweep"]},
 }
 # steps per beat for stepping looks
 RATE = {"smooth": (0.25, 0.25, 0.5, 0.5), "punchy": (0.5, 0.5, 1.0, 1.0), "club": (0.5, 1.0, 1.0, 2.0)}
@@ -384,14 +385,16 @@ def look_sparkle(R, A, C, x):
 
 
 def look_glitter(R, A, C, x):
-    """Glitter: on each step a fresh random scattering of single LEDs flicks on and fades before the next."""
+    """Glitter: on each step a fresh random scattering of single LEDs flicks on and fades before the next.
+    The bigger the section, the denser and brighter it is."""
     bp = x["bp"] * x["rate"]
     k = math.floor(bp)
     f = bp - k
+    tier = int(x.get("tier", 1))
     rng = np.random.default_rng(1000 + k)
-    pick = rng.random(R.n) < 0.22
+    pick = rng.random(R.n) < (0.14, 0.18, 0.27, 0.38)[min(3, max(0, tier))]
     cols = np.array([C.c(i) for i in range(4)])[rng.integers(0, 4, R.n)]
-    glow = math.exp(-f * 3.0)
+    glow = math.exp(-f * 3.0) * (0.8, 0.85, 0.95, 1.0)[min(3, max(0, tier))]
     base = C.base * 0.12
     return np.maximum(base[None, :] * np.ones((R.n, 1)), cols * (pick * glow)[:, None])
 
