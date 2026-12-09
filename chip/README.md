@@ -13,8 +13,30 @@ repository made from the template as it is.
 | top module | `tt_um_silverajat_ledctl_pixel` (`src/project.v`) |
 | size | 1x1 tile (about 167 x 108 um) |
 | clock | 27 MHz (25-30 MHz works) |
-| est. area | 847 cells, 6,869 um2 of sky130_fd_sc_hd at the typical corner (yosys + ABC), 38% of a tile before placement |
+| layout (official Tiny Tapeout build) | 1,011 cells (154 flip-flops), 63% of the tile placed, 22 mm of wire; no setup / hold violations at 27 MHz, DRC and LVS clean, precheck and gate-level tests pass |
 | tests | 7 cocotb tests (`test/`): reset, exact bytes + bit timing, brightness curve, dithering averages over 256 refreshes, star PWM duty, N = 0, a slow host |
+
+![the chip's layout](layout/gds_render.png)
+
+**[Open the chip in 3D](https://gds-viewer.tinytapeout.com/?pdk=sky130A&model=https%3A%2F%2Fraw.githubusercontent.com%2Fsilverajat%2Fledctl%2Fmain%2Fchip%2Flayout%2Ftt_um_silverajat_ledctl_pixel.oas)**
+(Tiny Tapeout's viewer). Every push to `chip/` runs Tiny Tapeout's own flow on GitHub
+(`.github/workflows/chip.yaml`: cocotb tests, LibreLane layout on SkyWater 130 nm, the tapeout precheck and the
+gate-level test) and keeps the result in [`layout/`](layout/): the GDS, `stats.md` and a render.
+
+## The tools (the "KiCad" of chips)
+| step | tool | here |
+|---|---|---|
+| write the design | Verilog in any editor | `src/project.v` |
+| simulate and test | Icarus Verilog + cocotb (Python), waveforms in GTKWave / Surfer | `test/` |
+| synthesise to gates | Yosys | inside LibreLane |
+| place, route, timing | OpenROAD | inside LibreLane |
+| check (DRC, LVS) | Magic, KLayout, Netgen | inside LibreLane |
+| the whole RTL to GDS flow | LibreLane (was OpenLane) on the SkyWater sky130 PDK | GitHub Actions |
+| look at the layout | KLayout (2D), Tiny Tapeout GDS viewer (3D) | `layout/` |
+
+On Windows, `workshop/` has double-click launchers: `OPEN_CHIP_LAYOUT.bat` (KLayout with the sky130 colours),
+`OPEN_CHIP_3D.bat`, `RUN_CHIP_TESTS.bat` (the 7 tests with OSS CAD Suite, then the waveform in GTKWave) and
+`OPEN_CHIP_CODE.bat`.
 
 ## On the ledctl board
 The board has the two Hirose DF12 sockets of the Tiny Tapeout chip carrier (J6 / J7, same pinout as the official
@@ -32,8 +54,8 @@ from the light bench:
 ## Run the tests
 ```sh
 cd test
-pip install -r requirements.txt     # cocotb; needs Icarus Verilog
-make
+pip install -r requirements.txt     # cocotb; needs Icarus Verilog (OSS CAD Suite has it)
+make                                # or: python run_tests.py  (no make needed, works on Windows)
 ```
 
 ## Workshop day checklist
