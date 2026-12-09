@@ -1,0 +1,72 @@
+# Tiny Tapeout's own checks for the chip in chip/: simulation tests, the real chip layout (GDS) with
+# LibreLane on the SkyWater 130 nm process, the tapeout precheck, and the gate-level test (the tests run
+# again on the netlist that comes out of the layout). The steps are the ones in Tiny Tapeout's template;
+# each job first copies chip/ to the top of the checkout because the template expects the project there.
+name: chip
+
+on:
+  push:
+    paths: ["chip/**", ".github/workflows/chip.yaml"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Put the chip project at the top
+        run: cp -r chip/src chip/test chip/info.yaml . && mkdir -p docs && cp chip/docs/info.md docs/info.md
+      - name: Install iverilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Install Python packages
+        run: pip install -r test/requirements.txt
+      - name: Run tests
+        run: |
+          cd test
+          make clean
+          make
+          python -m cocotb_tools.check_results results.xml
+      - name: Test summary
+        uses: test-summary/action@v2.6
+        with:
+          paths: "test/results.xml"
+        if: always()
+      - name: Upload waveform and test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: |
+            test/tb.fst
+            test/results.xml
+
+  gds:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Put the chip project at the top
+        run: cp -r chip/src chip/test chip/info.yaml . && mkdir -p docs && cp chip/docs/info.md docs/info.md
+      - name: Build GDS
+        uses: TinyTapeout/tt-gds-action@ttsky27a
+        with:
+          pdk: sky130A
+
+  precheck:
+    needs: gds
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Run Tiny Tapeout precheck
+        uses: TinyTapeout/tt-gds-action/precheck@ttsky27a
+
+  gl_test:
+    needs: gds
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Put the chip project at the top
+        run: cp -r chip/src chip/test chip/info.yaml . && mkdir -p docs && cp chip/docs/info.md docs/info.md
+      - name: Gate-level test
+        uses: TinyTapeout/tt-gds-action/gl_test@ttsky27a
