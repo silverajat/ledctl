@@ -45,6 +45,8 @@ jobs:
 
   gds:
     runs-on: ubuntu-26.04
+    permissions:
+      contents: write     # to save the layout in chip/layout
     steps:
       - uses: actions/checkout@v7
       - name: Put the chip project at the top
@@ -53,6 +55,22 @@ jobs:
         uses: TinyTapeout/tt-gds-action@ttsky27a
         with:
           pdk: sky130A
+      # keep the finished layout in the repo: chip/layout/ (open the .gds in KLayout, or the 3D viewer link
+      # in chip/README.md), plus the build's own statistics
+      - name: Save the layout in chip/layout
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p chip/layout
+          cp tt_submission/*.gds tt_submission/*.oas chip/layout/
+          cp gds_render.png chip/layout/ 2>/dev/null || true
+          ./tt/tt_tool.py --print-stats --pdk sky130A > chip/layout/stats.md || true
+          ./tt/tt_tool.py --print-cell-category --pdk sky130A >> chip/layout/stats.md || true
+          git config user.name "Rajat Gupta"
+          git config user.email "silverajat@users.noreply.github.com"
+          git add chip/layout
+          git diff --cached --quiet && exit 0
+          git commit -m "chip: layout from Tiny Tapeout build ${GITHUB_SHA::7} [skip ci]"
+          git pull --rebase origin main && git push origin HEAD:main
 
   precheck:
     needs: gds
