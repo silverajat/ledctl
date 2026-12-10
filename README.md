@@ -18,8 +18,9 @@ this board; until the chips arrive, the FPGA runs the same Verilog. Design: [`ch
 
 ![my chip in 3D: the taped-out GF180 layout in Tiny Tapeout's viewer](chip/images/gf26g_3d_angle.jpg)
 
-**Built with:** KiCad · Verilog (Yosys, nextpnr, Icarus) · ESP32-C3 (C++, Arduino) · Python (NumPy, ONNX
-Runtime) · Android (Java) · OpenSCAD
+**Built with:** KiCad · Verilog (Yosys, nextpnr, Icarus) · ASIC flow: Tiny Tapeout, LibreLane, cocotb, KLayout
+(GlobalFoundries GF180, SkyWater 130) · ESP32-C3 (C++, Arduino) · Python (NumPy, ONNX Runtime) · Android (Java) ·
+OpenSCAD
 
 <p align="center"><img src="docs/images/demo_music.gif" alt="The strip around a pinboard, synced to a song: build-up, one dark beat, then the drop" width="640"></p>
 
