@@ -1,6 +1,6 @@
 # ledctl pixel engine: my Tiny Tapeout chip
 
-[![Tiny Tapeout checks](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml/badge.svg)](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml)
+[![chip GF180](https://github.com/silverajat/ledctl/actions/workflows/chip_gf.yaml/badge.svg)](https://github.com/silverajat/ledctl/actions/workflows/chip_gf.yaml) [![chip SkyWater 130](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml/badge.svg)](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml)
 
 **Taped out on Tiny Tapeout GF 26g** (GlobalFoundries GF180, 1x1 tile), submitted 10 December 2026 at the NUS
 *Make Your Own Chip* workshop. The submitted repository, on the GF template:

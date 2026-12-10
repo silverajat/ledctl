@@ -1,8 +1,8 @@
-# Tiny Tapeout's own checks for the chip in chip/: simulation tests, the real chip layout (GDS) with
+# Tiny Tapeout's own checks for the chip in chip/ on SkyWater 130 (chip_gf.yaml: the taped-out GF180 build): simulation tests, the real chip layout (GDS) with
 # LibreLane on the SkyWater 130 nm process, the tapeout precheck, and the gate-level test (the tests run
 # again on the netlist that comes out of the layout). The steps are the ones in Tiny Tapeout's template;
 # each job first copies chip/ to the top of the checkout because the template expects the project there.
-name: chip
+name: chip (SkyWater 130)
 
 on:
   push:
@@ -70,34 +70,6 @@ jobs:
           git add chip/layout
           git diff --cached --quiet && exit 0
           git commit -m "chip: layout from Tiny Tapeout build ${GITHUB_SHA::7} [skip ci]"
-          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 10; done
-
-  # the taped-out version: the same design on GlobalFoundries GF180 (Tiny Tapeout GF 26g), with the GF
-  # template's config (chip/gf/config.json). Keeps the layout and render in chip/layout/gf.
-  gds_gf:
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v6
-      - name: Put the chip project at the top (GF180 config)
-        run: cp -r chip/src chip/test chip/info.yaml . && cp chip/gf/config.json src/config.json && mkdir -p docs && cp chip/docs/info.md docs/info.md
-      - name: Build GDS (GlobalFoundries GF180)
-        uses: TinyTapeout/tt-gds-action@ttgf26c
-        with:
-          pdk: gf180mcuD
-      - name: Save the GF layout in chip/layout/gf
-        if: github.ref == 'refs/heads/main'
-        run: |
-          mkdir -p chip/layout/gf
-          cp tt_submission/*.gds tt_submission/*.oas chip/layout/gf/
-          cp gds_render.png chip/layout/gf/ 2>/dev/null || true
-          ./tt/tt_tool.py --print-stats --pdk gf180mcuD > chip/layout/gf/stats.md || true
-          git config user.name "Rajat Gupta"
-          git config user.email "70556354+silverajat@users.noreply.github.com"
-          git add chip/layout/gf
-          git diff --cached --quiet && exit 0
-          git commit -m "chip: GF180 layout from Tiny Tapeout build ${GITHUB_SHA::7} [skip ci]"
           for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 10; done
 
   precheck:
