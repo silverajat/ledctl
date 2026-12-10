@@ -1,47 +1,22 @@
-# Sample testbench for a Tiny Tapeout project
+# Tests
 
-This is a sample testbench for a Tiny Tapeout project. It uses [cocotb](https://docs.cocotb.org/en/stable/) to drive the DUT and check the outputs.
-See below to get started or for more information, check the [website](https://tinytapeout.com/hdl/testing/).
+cocotb tests for the ledctl pixel engine. `tb.v` wraps the chip with a WS2812B decoder (it reads the strip signal
+the way an LED would) and `test.py` plays the FPGA: it answers the chip's byte requests from a test frame.
 
-## Setting up
-
-1. Edit [Makefile](Makefile) and modify `PROJECT_SOURCES` to point to your Verilog files.
-2. Edit [tb.v](tb.v) and replace `tt_um_example` with your module name.
-
-## How to run
-
-To run the RTL simulation:
-
-```sh
-make -B
-```
-
-To run gatelevel simulation, first harden your project and copy `../runs/wokwi/results/final/verilog/gl/{your_module_name}.v` to `gate_level_netlist.v`.
-
-Then run:
+| test | checks |
+|---|---|
+| `test_reset_quiet` | every output stays low after reset with RUN off |
+| `test_raw_bytes_and_timing` | the strip gets exactly the bytes sent, with WS2812B bit timing (11 / 22 cycles high) |
+| `test_brightness_curve` | each level comes out as v² + 2v |
+| `test_dithering_averages` | over 256 refreshes, dim levels average to their exact target |
+| `test_star_pwm` | the two star outputs have the right duty cycle |
+| `test_zero_leds` | a frame with no LEDs still ends cleanly |
+| `test_slow_host` | a host that answers late ends the refresh without garbage |
 
 ```sh
-make -B GATES=yes
+pip install -r requirements.txt
+make                    # RTL simulation (Icarus Verilog); GATES=yes make for the gate-level netlist
+python run_tests.py     # the same without make (works on Windows)
 ```
 
-If you wish to save the waveform in VCD format instead of FST format, edit tb.v to use `$dumpfile("tb.vcd");` and then run:
-
-```sh
-make -B FST=
-```
-
-This will generate `tb.vcd` instead of `tb.fst`.
-
-## How to view the waveform file
-
-Using GTKWave
-
-```sh
-gtkwave tb.fst tb.gtkw
-```
-
-Using Surfer
-
-```sh
-surfer tb.fst
-```
+The waveform is written to `tb.fst` (open it in GTKWave or Surfer).
