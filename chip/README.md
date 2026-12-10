@@ -25,7 +25,7 @@ repository made from the template as it is.
 | top module | `tt_um_silverajat_ledctl_pixel` (`src/project.v`) |
 | size | 1x1 tile: 346 x 161 µm on GF180 (taped out), 161 x 112 µm on SkyWater 130 |
 | clock | 27 MHz (25-30 MHz works) |
-| layout, GF180 (the taped-out version) | 50% of the tile; tests, layout, precheck and gate-level tests pass |
+| layout, GF180 (the taped-out version) | 49.6% of the tile, 33 mm of wire; tests, layout, precheck and gate-level tests pass ([`layout/gf/`](layout/gf/)) |
 | layout, SkyWater 130 (CI in this repo) | 1,011 cells (154 flip-flops), 63% of the tile placed, 22 mm of wire; no setup / hold violations at 27 MHz, DRC and LVS clean, precheck and gate-level tests pass |
 | tests | 7 cocotb tests (`test/`): reset, exact bytes + bit timing, brightness curve, dithering averages over 256 refreshes, star PWM duty, N = 0, a slow host |
 
@@ -33,7 +33,7 @@ The same design on SkyWater 130 nm (the build in this repo's CI):
 
 ![the chip's layout on SkyWater 130](layout/gds_render.png)
 
-**[Open the chip in 3D](https://gds-viewer.tinytapeout.com/?pdk=sky130A&model=https%3A%2F%2Fraw.githubusercontent.com%2Fsilverajat%2Fledctl%2Fmain%2Fchip%2Flayout%2Ftt_um_silverajat_ledctl_pixel.oas)**
+**[Spin the taped-out chip in 3D](https://gds-viewer.tinytapeout.com/?pdk=gf180mcuD&model=https%3A%2F%2Fraw.githubusercontent.com%2Fsilverajat%2Fledctl%2Fmain%2Fchip%2Flayout%2Fgf%2Ftt_um_silverajat_ledctl_pixel.oas)** (GF180) · [the SkyWater version in 3D](https://gds-viewer.tinytapeout.com/?pdk=sky130A&model=https%3A%2F%2Fraw.githubusercontent.com%2Fsilverajat%2Fledctl%2Fmain%2Fchip%2Flayout%2Ftt_um_silverajat_ledctl_pixel.oas)
 (Tiny Tapeout's viewer). Every push to `chip/` runs Tiny Tapeout's own flow on GitHub
 (`.github/workflows/chip.yaml`: cocotb tests, LibreLane layout on SkyWater 130 nm, the tapeout precheck and the
 gate-level test) and keeps the result in [`layout/`](layout/): the GDS, `stats.md` and a render.
