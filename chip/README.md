@@ -1,5 +1,7 @@
 # ledctl pixel engine: my Tiny Tapeout chip
 
+[![Tiny Tapeout checks](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml/badge.svg)](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml)
+
 The light engine of this board, as a 1x1 [Tiny Tapeout](https://tinytapeout.com) tile: brightness curve,
 temporal dithering, WS2812B output and two star-light PWM channels, fed byte by byte by the board's FPGA.
 How it works and the pinout: [docs/info.md](docs/info.md).

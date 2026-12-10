@@ -1,5 +1,7 @@
 # ledctl: an FPGA music-sync LED controller
 
+[![chip: Tiny Tapeout checks](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml/badge.svg)](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml) [My Tiny Tapeout chip](chip/) · [the chip in 3D](https://gds-viewer.tinytapeout.com/?pdk=sky130A&model=https%3A%2F%2Fraw.githubusercontent.com%2Fsilverajat%2Fledctl%2Fmain%2Fchip%2Flayout%2Ftt_um_silverajat_ledctl_pixel.oas)
+
 A board I designed from scratch that turns music into a light show on a 115-LED addressable strip.
 The laptop listens to what's playing (Spotify or anything else), works out the beat, the bars, the drums,
 the genre and where the song is going (build-up, drop, breakdown), and a lighting "director" picks looks the
