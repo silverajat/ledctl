@@ -6,6 +6,8 @@ A model of the board's FPGA answers the chip's byte requests (REQ toggles) from 
 at each SOF toggle; the testbench decodes the strip signal like a WS2812B LED would.
 """
 
+import os
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, RisingEdge, FallingEdge, ValueChange
@@ -98,12 +100,14 @@ async def test_raw_bytes_and_timing(dut):
     got = await collect(dut, len(want), refreshes=3)
     for r in got:
         assert r == want, f"strip got {[hex(x) for x in r]}"
-    # bit timing: high for 11 (0) or 22 (1) cycles
+    # bit timing: high for 11 (0) or 22 (1) cycles. In the gate-level run the output rises a gate delay after
+    # the clock edge, so the testbench's cycle counter misses the first cycle of each pulse: 10 / 21 there.
     highs = set()
     for _ in range(40):
         await FallingEdge(dut.ws)
         highs.add(int(dut.hcnt.value))
-    assert highs <= {11, 22}, highs
+    ok = {11, 22} if os.environ.get("GATES") != "yes" else {10, 11, 21, 22}
+    assert highs <= ok and len(highs) == 2, highs
 
 
 @cocotb.test()
