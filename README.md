@@ -16,6 +16,8 @@ Tiny Tapeout's full flow (tests, layout, precheck, gate-level tests). It plugs i
 this board; until the chips arrive, the FPGA runs the same Verilog. Design: [`chip/`](chip/), submission:
 [silverajat/tt-ledctl-pixel](https://github.com/silverajat/tt-ledctl-pixel).
 
+![my chip in 3D: the taped-out GF180 layout in Tiny Tapeout's viewer](chip/images/gf26g_3d_angle.jpg)
+
 **Built with:** KiCad · Verilog (Yosys, nextpnr, Icarus) · ESP32-C3 (C++, Arduino) · Python (NumPy, ONNX
 Runtime) · Android (Java) · OpenSCAD
 

@@ -6,6 +6,12 @@
 *Make Your Own Chip* workshop. The submitted repository, on the GF template:
 [silverajat/tt-ledctl-pixel](https://github.com/silverajat/tt-ledctl-pixel).
 
+![the taped-out chip in 3D (GF180)](images/gf26g_3d_angle.jpg)
+
+| the GF180 layout, every cell | in 3D, from above |
+|---|---|
+| ![GF180 layout render](images/gf26g_layout_2d.jpg) | ![GF180 layout in 3D](images/gf26g_3d.jpg) |
+
 The light engine of this board, as a 1x1 [Tiny Tapeout](https://tinytapeout.com) tile: brightness curve,
 temporal dithering, WS2812B output and two star-light PWM channels, fed byte by byte by the board's FPGA.
 How it works and the pinout: [docs/info.md](docs/info.md).
@@ -23,7 +29,9 @@ repository made from the template as it is.
 | layout, SkyWater 130 (CI in this repo) | 1,011 cells (154 flip-flops), 63% of the tile placed, 22 mm of wire; no setup / hold violations at 27 MHz, DRC and LVS clean, precheck and gate-level tests pass |
 | tests | 7 cocotb tests (`test/`): reset, exact bytes + bit timing, brightness curve, dithering averages over 256 refreshes, star PWM duty, N = 0, a slow host |
 
-![the chip's layout](layout/gds_render.png)
+The same design on SkyWater 130 nm (the build in this repo's CI):
+
+![the chip's layout on SkyWater 130](layout/gds_render.png)
 
 **[Open the chip in 3D](https://gds-viewer.tinytapeout.com/?pdk=sky130A&model=https%3A%2F%2Fraw.githubusercontent.com%2Fsilverajat%2Fledctl%2Fmain%2Fchip%2Flayout%2Ftt_um_silverajat_ledctl_pixel.oas)**
 (Tiny Tapeout's viewer). Every push to `chip/` runs Tiny Tapeout's own flow on GitHub
