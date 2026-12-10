@@ -2,6 +2,10 @@
 
 [![Tiny Tapeout checks](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml/badge.svg)](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml)
 
+**Taped out on Tiny Tapeout GF 26g** (GlobalFoundries GF180, 1x1 tile), submitted 10 December 2026 at the NUS
+*Make Your Own Chip* workshop. The submitted repository, on the GF template:
+[silverajat/tt-ledctl-pixel](https://github.com/silverajat/tt-ledctl-pixel).
+
 The light engine of this board, as a 1x1 [Tiny Tapeout](https://tinytapeout.com) tile: brightness curve,
 temporal dithering, WS2812B output and two star-light PWM channels, fed byte by byte by the board's FPGA.
 How it works and the pinout: [docs/info.md](docs/info.md).
@@ -13,9 +17,10 @@ repository made from the template as it is.
 | | |
 |---|---|
 | top module | `tt_um_silverajat_ledctl_pixel` (`src/project.v`) |
-| size | 1x1 tile (about 167 x 108 um) |
+| size | 1x1 tile: 346 x 161 µm on GF180 (taped out), 161 x 112 µm on SkyWater 130 |
 | clock | 27 MHz (25-30 MHz works) |
-| layout (official Tiny Tapeout build) | 1,011 cells (154 flip-flops), 63% of the tile placed, 22 mm of wire; no setup / hold violations at 27 MHz, DRC and LVS clean, precheck and gate-level tests pass |
+| layout, GF180 (the taped-out version) | 50% of the tile; tests, layout, precheck and gate-level tests pass |
+| layout, SkyWater 130 (CI in this repo) | 1,011 cells (154 flip-flops), 63% of the tile placed, 22 mm of wire; no setup / hold violations at 27 MHz, DRC and LVS clean, precheck and gate-level tests pass |
 | tests | 7 cocotb tests (`test/`): reset, exact bytes + bit timing, brightness curve, dithering averages over 256 refreshes, star PWM duty, N = 0, a slow host |
 
 ![the chip's layout](layout/gds_render.png)

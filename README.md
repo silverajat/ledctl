@@ -1,6 +1,6 @@
 # ledctl: an FPGA music-sync LED controller
 
-[![chip: Tiny Tapeout checks](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml/badge.svg)](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml) [My Tiny Tapeout chip](chip/) · [the chip in 3D](https://gds-viewer.tinytapeout.com/?pdk=sky130A&model=https%3A%2F%2Fraw.githubusercontent.com%2Fsilverajat%2Fledctl%2Fmain%2Fchip%2Flayout%2Ftt_um_silverajat_ledctl_pixel.oas)
+[![chip: Tiny Tapeout checks](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml/badge.svg)](https://github.com/silverajat/ledctl/actions/workflows/chip.yaml) **My chip is taped out on [Tiny Tapeout GF 26g](https://github.com/silverajat/tt-ledctl-pixel)** · [the design](chip/) · [the chip in 3D](https://gds-viewer.tinytapeout.com/?pdk=sky130A&model=https%3A%2F%2Fraw.githubusercontent.com%2Fsilverajat%2Fledctl%2Fmain%2Fchip%2Flayout%2Ftt_um_silverajat_ledctl_pixel.oas)
 
 A board I designed from scratch that turns music into a light show on a 115-LED addressable strip.
 The laptop listens to what's playing (Spotify or anything else), works out the beat, the bars, the drums,
@@ -8,6 +8,13 @@ the genre and where the song is going (build-up, drop, breakdown), and a lightin
 way a club lighting operator would. Every frame goes to the board, and the FPGA drives the strip.
 
 I built every part of it: the 4-layer PCB, the FPGA logic, the ESP32 firmware, the real-time audio analysis and a phone app.
+
+**My own chip:** the board's light engine (brightness curve, temporal dithering, WS2812B timing, star PWM) is
+taped out as a 1x1 tile on [Tiny Tapeout](https://tinytapeout.com) **GF 26g**, GlobalFoundries 180 nm,
+submitted in December 2026 at the NUS *Make Your Own Chip* workshop. It uses about half the tile and passes
+Tiny Tapeout's full flow (tests, layout, precheck, gate-level tests). It plugs into the Tiny Tapeout socket on
+this board; until the chips arrive, the FPGA runs the same Verilog. Design: [`chip/`](chip/), submission:
+[silverajat/tt-ledctl-pixel](https://github.com/silverajat/tt-ledctl-pixel).
 
 **Built with:** KiCad · Verilog (Yosys, nextpnr, Icarus) · ESP32-C3 (C++, Arduino) · Python (NumPy, ONNX
 Runtime) · Android (Java) · OpenSCAD
@@ -86,8 +93,8 @@ flowchart LR
 - 4-layer, 100 × 62 mm board, designed in KiCad. ERC/DRC clean.
 - Gowin GW2AR-LV18 (QN88), ESP32-C3-MINI-1, 27 MHz clock, 2 MB SPI flash, INA219 current sensor,
   I2S MEMS mic + analog mic, three MOSFET strip outputs, USB-C with ESD protection and a 2.6 A fuse.
-- A socket for a [Tiny Tapeout](https://tinytapeout.com) chip, for the phase-2 plan of designing my own
-  analog front end in silicon.
+- A socket for a [Tiny Tapeout](https://tinytapeout.com) chip (the official demo board pinout), where my own
+  light-engine chip (GF 26g) plugs in. Next on the list: an analog front end in silicon.
 - Fab files (Gerbers, BOM, pick-and-place) in [`hardware/fab`](hardware/fab), and a 3D-printable
   enclosure in [`hardware/enclosure`](hardware/enclosure).
 
@@ -106,8 +113,8 @@ flowchart LR
 - **Smooth fades (the pixel engine):** the laptop can send linear levels; the FPGA does the brightness
   curve (v² + 2v, 16 bits) and temporal dithering, refreshing the strip continuously at ~265 Hz so dark
   fades get the in-between steps 8-bit LEDs don't have. The dither pattern comes from the refresh count,
-  the LED number and the colour (bit-reversed), so it needs no per-LED memory: the same block is meant to
-  go onto a Tiny Tapeout chip. Testbench: `tb_dither.v` (every level from ¼ step up averages to its target).
+  the LED number and the colour (bit-reversed), so it needs no per-LED memory: the same block is now
+  taped out as my Tiny Tapeout chip ([`chip/`](chip/)). Testbench: `tb_dither.v` (every level from ¼ step up averages to its target).
 - **Star PWM** on two spare MOSFET outputs: set by a 5-byte command, 8-bit duty at ~26 kHz from a
   set/reset flop, forced off when frames stop. The laptop sends the level as one extra pixel after the
   strip, and the ESP32 turns it into the command.
